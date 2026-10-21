@@ -1,0 +1,61 @@
+/* ==========================================================================
+   Sistema de Caixa — Açaíteria Cantalice
+   Estilos Customizados, Comanda Serrilhada, Cards Post-it, Scrollbar e LCD
+   ========================================================================== */
+
+body {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  background-color: #F8F7FA;
+  color: #1F2937;
+}
+
+/* Estilo serrilhado de comanda de restaurante */
+.receipt-card {
+  position: relative;
+  background: #ffffff;
+}
+
+.receipt-zig-bottom {
+  background: linear-gradient(-45deg, #f3e8ff 8px, transparent 0), linear-gradient(45deg, #f3e8ff 8px, transparent 0);
+  background-position: left-bottom;
+  background-repeat: repeat-x;
+  background-size: 16px 16px;
+  height: 16px;
+  width: 100%;
+}
+
+/* Post-it card sutil */
+.postit-card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.postit-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 24px -6px rgba(88, 28, 135, 0.14), 0 6px 10px -4px rgba(0, 0, 0, 0.06);
+}
+
+/* Scrollbar customizada e limpa */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1eff5;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d8b4fe;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9333ea;
+}
+
+/* Display digital LCD da balança */
+.lcd-screen {
+  background: linear-gradient(180deg, #111827 0%, #1e293b 100%);
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(255, 255, 255, 0.15);
+}

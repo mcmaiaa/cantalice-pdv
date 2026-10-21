@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema de Caixa — Açaíteria Cantalice</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            acai: {
+              50: '#faf5ff',
+              100: '#f3e8ff',
+              200: '#e9d5ff',
+              300: '#d8b4fe',
+              500: '#9333ea',
+              600: '#7e22ce',
+              700: '#6b21a8',
+              800: '#581c87',
+              900: '#3b0764',
+            },
+            postit: {
+              bg: '#FEF9C3',      // Amarelo post-it suave
+              hover: '#FEF08A',   // Amarelo destaque no hover
+              border: '#FDE047',  // Borda post-it
+              paid: '#FFFBEB',    // Post-it mais suave para pedidos já pagos
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Estilos Customizados -->
+  <link rel="stylesheet" href="./src/assets/styles.css" />
+</head>
+<body class="min-h-screen flex flex-col selection:bg-acai-600 selection:text-white">
+
+  <!-- NOTIFICAÇÃO TOAST -->
+  <div id="toast-container" class="fixed bottom-6 right-6 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- =========================================================================
+       TELA 1 — QUADRO DE PEDIDOS (TELA INICIAL)
+  ========================================================================== -->
+  <div id="screen-orders" class="flex-1 flex flex-col min-h-screen">
+    <!-- CABEÇALHO TELA 1 -->
+    <header class="bg-gradient-to-r from-acai-900 via-acai-800 to-acai-700 text-white shadow-md sticky top-0 z-30">
+      <div class="max-w-[1440px] mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+        
+        <!-- Identidade da Marca + Título -->
+        <div class="flex items-center gap-5">
+          <div class="flex items-center gap-3 pr-5 border-r border-acai-600/70">
+            <div class="w-12 h-12 rounded-2xl bg-amber-300 text-acai-900 flex items-center justify-center shadow-inner font-extrabold text-2xl">
+              <!-- Ícone de Tigela de Açaí em SVG -->
+              <svg class="w-8 h-8" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="24" cy="24" r="10" fill="#581C87"/>
+                <circle cx="38" cy="22" r="11" fill="#6B21A8"/>
+                <circle cx="31" cy="16" r="9" fill="#7E22CE"/>
+                <path d="M46 10L53 5" stroke="#9333EA" stroke-width="4" stroke-linecap="round"/>
+                <circle cx="23" cy="21" r="2" fill="#FEF08A"/>
+                <circle cx="35" cy="18" r="2" fill="#FEF08A"/>
+                <circle cx="41" cy="24" r="2" fill="#FEF08A"/>
+                <path d="M10 28H54C54 42.3594 44.1503 54 32 54C19.8497 54 10 42.3594 10 28Z" fill="#3B0764"/>
+                <path d="M14 33H50" stroke="#FDE047" stroke-width="3" stroke-linecap="round"/>
+                <rect x="22" y="54" width="20" height="4" rx="2" fill="#3B0764"/>
+              </svg>
+            </div>
+            <div>
+              <span class="text-xs uppercase tracking-widest text-amber-300 font-bold block">PDV • Caixa Balcão</span>
+              <span class="text-xl font-extrabold tracking-tight text-white">Açaíteria Cantalice</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center gap-3">
+              <h1 class="text-2xl font-bold text-white">Pedidos</h1>
+              <span id="header-orders-badge" class="bg-acai-600/80 border border-acai-300/30 text-acai-100 text-xs font-semibold px-2.5 py-1 rounded-full">
+                0 pedidos
+              </span>
+            </div>
+            <p class="text-sm text-acai-200">Acompanhe e gerencie os pedidos do dia</p>
+          </div>
+        </div>
+
+        <!-- Ações do Cabeçalho -->
+        <div class="flex items-center gap-4">
+          <div class="hidden sm:flex items-center gap-2 bg-acai-950/40 border border-acai-600/40 px-3.5 py-2 rounded-xl text-xs text-acai-100">
+            <i class="fa-regular fa-clock text-amber-300"></i>
+            <span id="live-clock" class="font-mono font-semibold">15/10/2026 • 14:35</span>
+          </div>
+
+          <button
+            id="btn-header-new-order"
+            type="button"
+            class="bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-acai-950 font-extrabold px-6 py-3.5 rounded-xl shadow-lg shadow-acai-950/30 flex items-center gap-2.5 text-base transition cursor-pointer"
+          >
+            <i class="fa-solid fa-plus text-lg"></i>
+            <span>+ Novo pedido</span>
+          </button>
+        </div>
+
+      </div>
+    </header>
+
+    <!-- BARRA DE FILTROS RÁPIDOS DE APOIO AO OPERADOR -->
+    <div class="bg-white border-b border-acai-100">
+      <div class="max-w-[1440px] mx-auto px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-2">
+          <button type="button" id="filter-btn-ALL" class="px-4 py-1.5 rounded-lg text-sm font-bold transition cursor-pointer bg-acai-100 text-acai-900">
+            Todos os pedidos (<span id="count-all">0</span>)
+          </button>
+          <button type="button" id="filter-btn-PENDING" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-gray-600 hover:bg-gray-100 transition cursor-pointer flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+            Pendentes (<span id="count-pending">0</span>)
+          </button>
+          <button type="button" id="filter-btn-PAID" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-gray-600 hover:bg-gray-100 transition cursor-pointer flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            Pagos (<span id="count-paid">0</span>)
+          </button>
+        </div>
+
+        <div class="flex items-center gap-3 text-xs text-gray-500">
+          <span class="flex items-center gap-1.5">
+            <i class="fa-regular fa-hand-pointer text-acai-600"></i>
+            Clique em qualquer card amarelo para abrir os detalhes ou editar a comanda
+          </span>
+          <span class="text-gray-300">|</span>
+          <button id="btn-clear-orders-test" type="button" class="text-gray-400 hover:text-red-600 underline cursor-pointer transition" title="Simular estado vazio">
+            Testar quadro vazio
+          </button>
+          <button id="btn-restore-demo" type="button" class="hidden text-acai-700 hover:text-acai-900 font-semibold underline cursor-pointer transition">
+            Restaurar pedidos de exemplo
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ÁREA DE CONTEÚDO — GRADE DE PEDIDOS -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-6 py-8 overflow-y-auto">
+      
+      <!-- Grade de Cards Post-it -->
+      <div id="orders-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        <!-- Renderizado via JS -->
+      </div>
+
+      <!-- ESTADO VAZIO (TELA 1) -->
+      <div id="orders-empty-state" class="hidden flex-col items-center justify-center text-center py-20 px-4 max-w-md mx-auto">
+        <div class="w-24 h-24 rounded-3xl bg-acai-100 border-2 border-acai-200 flex items-center justify-center text-acai-700 mb-6 shadow-sm">
+          <i class="fa-solid fa-receipt text-4xl"></i>
+        </div>
+        <h2 class="text-2xl font-extrabold text-acai-900 mb-2">Nenhum pedido por aqui ainda.</h2>
+        <p class="text-gray-600 mb-8 leading-relaxed">
+          Registre o primeiro atendimento no balcão adicionando açaí no self-service ou produtos do cardápio.
+        </p>
+        <div class="flex flex-col sm:flex-row items-center gap-3">
+          <button
+            id="btn-empty-first-order"
+            type="button"
+            class="bg-acai-700 hover:bg-acai-800 text-white font-bold px-6 py-3.5 rounded-xl shadow-md flex items-center gap-2.5 transition cursor-pointer"
+          >
+            <i class="fa-solid fa-plus"></i>
+            <span>Fazer primeiro pedido</span>
+          </button>
+          <button
+            id="btn-empty-restore-demo"
+            type="button"
+            class="bg-white hover:bg-acai-50 text-acai-700 border border-acai-200 font-semibold px-4 py-3.5 rounded-xl transition cursor-pointer text-sm"
+          >
+            Carregar pedidos demonstrativos
+          </button>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+
+  <!-- =========================================================================
+       TELA 2 — ADICIONAR NOVO PEDIDO (COMANDA + SELEÇÃO DE PRODUTOS)
+  ========================================================================== -->
+  <div id="screen-new-order" class="hidden flex-1 flex flex-col min-h-screen bg-[#F4F1F8]">
+    <!-- CABEÇALHO TELA 2 -->
+    <header class="bg-gradient-to-r from-acai-900 via-acai-800 to-acai-700 text-white shadow-md sticky top-0 z-30">
+      <div class="max-w-[1440px] mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <button
+            id="btn-back-to-orders"
+            type="button"
+            class="bg-white/10 hover:bg-white/20 text-white border border-white/15 px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition cursor-pointer"
+          >
+            <i class="fa-solid fa-arrow-left"></i>
+            <span>Voltar para pedidos</span>
+          </button>
+
+          <div class="h-8 w-px bg-acai-600/80 hidden sm:block"></div>
+
+          <div>
+            <div class="flex items-center gap-3">
+              <h1 class="text-2xl font-extrabold text-white">Novo pedido</h1>
+              <span id="new-order-provisional-badge" class="bg-amber-300 text-acai-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
+                Pedido #005
+              </span>
+            </div>
+            <p class="text-sm text-acai-200">Adicione os itens à comanda e finalize o pedido</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2 bg-acai-950/40 px-3.5 py-2 rounded-xl border border-acai-600/40 text-xs text-acai-100">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>Balança Simulada Ativa</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTEÚDO PRINCIPAL TELA 2: ESQUERDA (COMANDA) + DIREITA (PRODUTOS) -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+      
+      <!-- ÁREA ESQUERDA — COMANDA DO PEDIDO (Coluna fixa no desktop) -->
+      <section class="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 flex flex-col max-h-[calc(100vh-7.5rem)]">
+        <div class="receipt-card rounded-2xl shadow-lg border border-acai-200/80 flex flex-col overflow-hidden flex-1">
+          
+          <!-- Topo da Comanda (Estilo Nota de Restaurante) -->
+          <div class="bg-acai-50/90 border-b-2 border-dashed border-acai-200 px-6 py-4">
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-file-invoice text-acai-700"></i>
+                <h2 class="text-lg font-extrabold text-acai-900 uppercase tracking-tight">Comanda do pedido</h2>
+              </div>
+              <span id="ticket-number-display" class="font-mono font-bold text-sm bg-acai-900 text-amber-300 px-2.5 py-0.5 rounded-md">
+                #005
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-xs text-gray-500 font-medium">
+              <span>Açaíteria Cantalice • Balcão 01</span>
+              <span id="ticket-datetime-display" class="font-mono">15/10/2026 • 14:35</span>
+            </div>
+          </div>
+
+          <!-- Lista Central de Itens da Comanda -->
+          <div id="new-order-items-list" class="flex-1 overflow-y-auto px-5 py-4 divide-y divide-gray-100 min-h-[260px] max-h-[380px]">
+            <!-- Renderizado via JS -->
+          </div>
+
+          <!-- Rodapé da Comanda (Totais + Ações) -->
+          <div class="bg-gray-50 border-t-2 border-dashed border-gray-200 px-6 py-4 space-y-4">
+            <div class="space-y-1.5 text-sm">
+              <div class="flex justify-between text-gray-600">
+                <span>Quantidade de itens / porções:</span>
+                <span id="ticket-total-count" class="font-bold text-gray-800">0 itens</span>
+              </div>
+              <div class="flex justify-between text-gray-600">
+                <span>Subtotal dos itens:</span>
+                <span id="ticket-subtotal" class="font-mono font-semibold text-gray-800">R$ 0,00</span>
+              </div>
+              <div class="pt-2 border-t border-gray-200 flex items-baseline justify-between">
+                <span class="text-base font-extrabold text-acai-900">Valor total do pedido</span>
+                <span id="ticket-grand-total" class="text-2xl font-extrabold text-acai-800 font-mono">R$ 0,00</span>
+              </div>
+            </div>
+
+            <!-- Botões de Finalização e Cancelamento -->
+            <div class="space-y-2.5 pt-1">
+              <button
+                id="btn-finalize-order"
+                type="button"
+                disabled
+                class="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-acai-700 hover:bg-acai-800 text-white"
+              >
+                <i class="fa-solid fa-check-double"></i>
+                <span>Finalizar pedido</span>
+              </button>
+
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  id="btn-clear-comanda"
+                  type="button"
+                  disabled
+                  class="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-red-700 hover:bg-red-50 border border-gray-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                >
+                  <i class="fa-regular fa-trash-can"></i>
+                  <span>Limpar comanda</span>
+                </button>
+                <button
+                  id="btn-cancel-comanda"
+                  type="button"
+                  class="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-200/70 border border-gray-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <i class="fa-solid fa-xmark"></i>
+                  <span>Cancelar pedido</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="receipt-zig-bottom"></div>
+        </div>
+      </section>
+
+
+      <!-- ÁREA DIREITA — SELEÇÃO DE PRODUTOS (Self-Service + Preço Fixo) -->
+      <section class="lg:col-span-7 xl:col-span-8 space-y-7">
+        
+        <!-- SEÇÃO A: CARD DE SELF-SERVICE POR PESO -->
+        <div class="bg-gradient-to-br from-acai-900 via-acai-800 to-acai-700 rounded-3xl p-6 text-white shadow-xl border border-acai-600/50 relative overflow-hidden">
+          <!-- Detalhe decorativo sutil -->
+          <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-acai-600/60">
+            <div class="flex items-center gap-4">
+              <!-- Ilustração Copo/Tigela de Açaí -->
+              <div class="w-16 h-16 rounded-2xl bg-amber-300/95 flex items-center justify-center shadow-md shrink-0">
+                <svg class="w-11 h-11" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <circle cx="23" cy="24" r="10" fill="#581C87"/>
+                  <circle cx="39" cy="24" r="10" fill="#6B21A8"/>
+                  <circle cx="31" cy="17" r="10" fill="#7E22CE"/>
+                  <path d="M22 18C24 15 28 15 30 18" stroke="#FDE047" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="37" cy="21" r="2.2" fill="#FEF9C3"/>
+                  <circle cx="27" cy="25" r="2.2" fill="#FEF9C3"/>
+                  <path d="M8 28H56C56 43.464 45.2548 55 32 55C18.7452 55 8 43.464 8 28Z" fill="#3B0764"/>
+                  <path d="M13 34H51" stroke="#FDE047" stroke-width="3.5" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2.5">
+                  <span class="bg-amber-400 text-acai-950 text-xs font-extrabold uppercase px-2.5 py-0.5 rounded-full tracking-wide">
+                    Venda por Peso
+                  </span>
+                  <span class="text-xs text-acai-200 flex items-center gap-1">
+                    <i class="fa-solid fa-scale-balanced text-amber-300"></i>
+                    Pesagem simulada de balcão
+                  </span>
+                </div>
+                <h2 class="text-2xl font-extrabold mt-1">Self-service de açaí</h2>
+                <p class="text-xs text-acai-200">Monte a tigela na balança e registre o peso em gramas</p>
+              </div>
+            </div>
+
+            <!-- Preço por Quilograma Configurável -->
+            <div class="bg-acai-950/60 border border-acai-500/40 rounded-2xl px-4 py-2.5 flex items-center gap-3">
+              <div>
+                <label for="input-kg-price" class="block text-[11px] uppercase tracking-wider text-acai-200 font-semibold">
+                  Preço por Quilo (R$/kg)
+                </label>
+                <div class="flex items-center gap-1 mt-0.5">
+                  <span class="text-amber-300 font-bold text-sm">R$</span>
+                  <input
+                    id="input-kg-price"
+                    type="number"
+                    step="0.50"
+                    min="1"
+                    value="60.00"
+                    class="w-20 bg-transparent font-mono font-extrabold text-lg text-white focus:outline-none border-b border-amber-300/60 focus:border-amber-300"
+                  />
+                  <span class="text-xs text-acai-200">/kg</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- CORPO DO SIMULADOR DE BALANÇA DIGITAL -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-5 pt-5 items-center">
+            
+            <!-- Visor Digital da Balança -->
+            <div class="md:col-span-6 lcd-screen rounded-2xl p-5 border border-slate-700">
+              <div class="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-400 mb-3">
+                <span class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  Visor da Balança (Simulação)
+                </span>
+                <span id="scale-formula-hint" class="font-mono text-amber-300/90">0,350 kg × R$ 60,00</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-4 items-baseline pt-1">
+                <div class="border-r border-slate-700/80 pr-3">
+                  <span class="text-xs text-slate-400 block mb-1">PESO LIDO</span>
+                  <div class="flex items-baseline gap-1 text-emerald-400 font-mono">
+                    <span id="scale-weight-display" class="text-3xl sm:text-4xl font-bold tracking-tight">350</span>
+                    <span class="text-lg font-semibold">g</span>
+                  </div>
+                </div>
+
+                <div class="pl-1">
+                  <span class="text-xs text-slate-400 block mb-1">VALOR CALCULADO</span>
+                  <div class="text-amber-300 font-mono">
+                    <span id="scale-price-display" class="text-2xl sm:text-3xl font-bold tracking-tight">R$ 21,00</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Controles de Simulação de Peso -->
+            <div class="md:col-span-6 space-y-3.5">
+              <!-- Campo numérico + Botões -50g / +50g -->
+              <div>
+                <label for="input-weight-grams" class="text-xs font-bold text-acai-100 block mb-1.5">
+                  Ajustar peso na balança (em gramas):
+                </label>
+                <div class="flex items-center gap-2">
+                  <button
+                    id="btn-weight-minus-50"
+                    type="button"
+                    class="bg-white/10 hover:bg-white/20 active:scale-95 text-white font-bold px-3.5 py-2.5 rounded-xl border border-white/15 transition cursor-pointer text-sm"
+                  >
+                    -50 g
+                  </button>
+                  
+                  <div class="relative flex-1">
+                    <input
+                      id="input-weight-grams"
+                      type="number"
+                      min="20"
+                      max="5000"
+                      step="10"
+                      value="350"
+                      class="w-full bg-white text-acai-950 font-mono font-extrabold text-center text-lg py-2 px-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-300"
+                    />
+                    <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 pointer-events-none">gramas</span>
+                  </div>
+
+                  <button
+                    id="btn-weight-plus-50"
+                    type="button"
+                    class="bg-white/10 hover:bg-white/20 active:scale-95 text-white font-bold px-3.5 py-2.5 rounded-xl border border-white/15 transition cursor-pointer text-sm"
+                  >
+                    +50 g
+                  </button>
+                </div>
+              </div>
+
+              <!-- Pesos Rápidos Predefinidos -->
+              <div>
+                <span class="text-[11px] text-acai-200 block mb-1.5">Porções rápidas para teste:</span>
+                <div id="preset-weights-container" class="grid grid-cols-5 gap-1.5">
+                  <button type="button" data-preset-weight="200" class="preset-weight-btn bg-acai-950/50 hover:bg-acai-950 text-xs font-mono font-bold py-1.5 rounded-lg border border-acai-500/40 transition cursor-pointer">200g</button>
+                  <button type="button" data-preset-weight="300" class="preset-weight-btn bg-acai-950/50 hover:bg-acai-950 text-xs font-mono font-bold py-1.5 rounded-lg border border-acai-500/40 transition cursor-pointer">300g</button>
+                  <button type="button" data-preset-weight="350" class="preset-weight-btn bg-acai-950/50 hover:bg-acai-950 text-xs font-mono font-bold py-1.5 rounded-lg border border-acai-500/40 transition cursor-pointer">350g</button>
+                  <button type="button" data-preset-weight="500" class="preset-weight-btn bg-acai-950/50 hover:bg-acai-950 text-xs font-mono font-bold py-1.5 rounded-lg border border-acai-500/40 transition cursor-pointer">500g</button>
+                  <button type="button" data-preset-weight="750" class="preset-weight-btn bg-acai-950/50 hover:bg-acai-950 text-xs font-mono font-bold py-1.5 rounded-lg border border-acai-500/40 transition cursor-pointer">750g</button>
+                </div>
+              </div>
+
+              <!-- Botão Adicionar Self-Service à Comanda -->
+              <button
+                id="btn-add-self-service"
+                type="button"
+                class="w-full bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-acai-950 font-extrabold py-3 px-5 rounded-xl shadow-lg flex items-center justify-center gap-2 transition cursor-pointer text-sm sm:text-base"
+              >
+                <i class="fa-solid fa-scale-unbalanced-flip"></i>
+                <span>Adicionar à comanda</span>
+              </button>
+            </div>
+
+          </div>
+        </div>
+
+
+        <!-- SEÇÃO B: PRODUTOS DE PREÇO FIXO ("OUTROS PRODUTOS") -->
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-xl font-extrabold text-acai-900">Outros produtos</h3>
+              <p class="text-xs text-gray-500">Itens com preço unitário fixo — clique em adicionar para incluir na comanda</p>
+            </div>
+            <span class="text-xs font-semibold text-acai-700 bg-acai-100 px-3 py-1 rounded-full">
+              Preço fixo por unidade
+            </span>
+          </div>
+
+          <div id="fixed-products-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            <!-- Renderizado via JS -->
+          </div>
+        </div>
+
+      </section>
+    </main>
+  </div>
+
+
+  <!-- =========================================================================
+       TELA 3 — MODAL DE DETALHES E EDIÇÃO DO PEDIDO (SOBRE A TELA 1)
+  ========================================================================== -->
+  <div
+    id="modal-order-details"
+    class="hidden fixed inset-0 z-50 bg-acai-950/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+  >
+    <div
+      class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-acai-100 overflow-hidden flex flex-col max-h-[90vh] my-auto"
+    >
+      <!-- CABEÇALHO DO MODAL -->
+      <div class="bg-gradient-to-r from-acai-900 to-acai-800 text-white px-6 py-5 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-amber-300 text-acai-950 flex items-center justify-center font-mono font-extrabold text-lg shadow">
+            <span id="modal-order-short-id">#001</span>
+          </div>
+          <div>
+            <div class="flex items-center gap-3">
+              <h2 id="modal-order-title" class="text-xl font-extrabold">Pedido #001</h2>
+              <span id="modal-status-badge">
+                <!-- Preenchido via JS -->
+              </span>
+            </div>
+            <p class="text-xs text-acai-200 flex items-center gap-1.5 mt-0.5">
+              <i class="fa-regular fa-calendar"></i>
+              <span id="modal-order-datetime">Criado em 15/10/2026 às 14:10</span>
+            </p>
+          </div>
+        </div>
+
+        <button
+          id="btn-modal-close-top"
+          type="button"
+          class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
+          title="Fechar modal"
+        >
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <!-- AVISO DE MODO DE EDIÇÃO ATIVO -->
+      <div id="modal-edit-banner" class="hidden bg-amber-100 border-b border-amber-300 px-6 py-2.5 flex items-center justify-between text-xs text-amber-950 font-semibold">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-pen-to-square text-amber-700"></i>
+          <span>Modo de edição ativo: altere quantidades, ajuste o peso do self-service, adicione ou remova itens antes de salvar.</span>
+        </div>
+        <span class="font-mono uppercase tracking-wider bg-amber-300/80 px-2 py-0.5 rounded text-[11px] font-bold">Editando comanda</span>
+      </div>
+
+      <!-- CORPO DO MODAL (ROLÁVEL) -->
+      <div class="flex-1 overflow-y-auto p-6 space-y-6">
+        
+        <!-- ALERTA DE VALIDAÇÃO (CASO TENTE REMOVER TODOS OS ITENS) -->
+        <div id="modal-empty-warning" class="hidden bg-red-50 border border-red-200 text-red-800 rounded-2xl p-4 flex items-start gap-3 text-sm">
+          <i class="fa-solid fa-circle-exclamation text-red-600 text-lg mt-0.5"></i>
+          <div>
+            <p class="font-bold">Um pedido não pode ficar sem itens.</p>
+            <p class="text-xs text-red-700 mt-0.5">Adicione pelo menos um produto abaixo ou clique em "Cancelar edição" para restaurar os itens originais.</p>
+          </div>
+        </div>
+
+        <!-- TABELA / LISTA DE ITENS DA COMANDA -->
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-extrabold uppercase tracking-wider text-acai-900 flex items-center gap-2">
+              <i class="fa-solid fa-list-check text-acai-600"></i>
+              <span>Itens da comanda</span>
+            </h3>
+            <span id="modal-items-summary-count" class="text-xs font-semibold text-gray-500">0 itens registrados</span>
+          </div>
+
+          <div class="border border-gray-200 rounded-2xl overflow-hidden bg-white">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-acai-50/80 border-b border-gray-200 text-[11px] font-extrabold uppercase tracking-wider text-acai-900">
+                  <th class="py-3 px-4">Produto</th>
+                  <th class="py-3 px-4 text-center">Qtd / Peso</th>
+                  <th class="py-3 px-4 text-right">Preço Unit. / Kg</th>
+                  <th class="py-3 px-4 text-right">Subtotal</th>
+                  <th id="modal-table-action-header" class="py-3 px-4 text-center w-24">Ação</th>
+                </tr>
+              </thead>
+              <tbody id="modal-items-tbody" class="divide-y divide-gray-100 text-sm">
+                <!-- Renderizado via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- PAINEL PARA ADICIONAR NOVOS ITENS DURANTE A EDIÇÃO DO MODAL -->
+        <div id="modal-add-items-panel" class="hidden bg-acai-50/70 border border-acai-200 rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-extrabold text-acai-900 flex items-center gap-2">
+              <i class="fa-solid fa-cart-plus text-acai-700"></i>
+              <span>Adicionar novo item a este pedido</span>
+            </h4>
+            <span class="text-xs text-gray-500">O total é recalculado imediatamente</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Adicionar Porção Self-Service na Edição -->
+            <div class="bg-white p-4 rounded-xl border border-acai-200 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-extrabold uppercase text-acai-800">Nova porção Self-service</span>
+                <span id="modal-edit-kg-label" class="text-xs font-mono text-gray-500">R$ 60,00/kg</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <div class="relative flex-1">
+                  <input
+                    id="modal-new-selfservice-weight"
+                    type="number"
+                    min="50"
+                    max="5000"
+                    step="25"
+                    value="300"
+                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono font-bold focus:outline-none focus:border-acai-600"
+                  />
+                  <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">g</span>
+                </div>
+                <span id="modal-new-selfservice-preview" class="font-mono font-bold text-sm text-acai-800 min-w-[78px] text-right">
+                  R$ 18,00
+                </span>
+                <button
+                  id="btn-modal-add-selfservice"
+                  type="button"
+                  class="bg-acai-700 hover:bg-acai-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs transition cursor-pointer shrink-0"
+                >
+                  + Incluir
+                </button>
+              </div>
+            </div>
+
+            <!-- Adicionar Produto de Preço Fixo na Edição -->
+            <div class="bg-white p-4 rounded-xl border border-acai-200 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-extrabold uppercase text-acai-800">Adicionar produto fixo</span>
+                <span class="text-xs text-gray-400">Cardápio</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <select
+                  id="modal-select-fixed-product"
+                  class="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium focus:outline-none focus:border-acai-600 bg-white"
+                >
+                  <!-- Populado via JS -->
+                </select>
+                <button
+                  id="btn-modal-add-fixed"
+                  type="button"
+                  class="bg-acai-700 hover:bg-acai-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs transition cursor-pointer shrink-0"
+                >
+                  + Incluir
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RESUMO DO VALOR TOTAL NO MODAL -->
+        <div class="bg-acai-50 border border-acai-200/80 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span class="text-xs uppercase tracking-wider font-bold text-acai-700 block">Total consolidado da comanda</span>
+            <p class="text-xs text-gray-500 mt-0.5">Soma de todos os itens de preço fixo e porções no peso</p>
+          </div>
+          <div class="text-right">
+            <span id="modal-total-amount" class="text-3xl font-extrabold font-mono text-acai-900">R$ 0,00</span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RODAPÉ DE AÇÕES DO MODAL -->
+      <div class="bg-gray-50 border-t border-gray-200 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+        
+        <!-- Lado Esquerdo: Botões de Edição -->
+        <div class="flex items-center gap-2.5">
+          <button
+            id="btn-modal-start-edit"
+            type="button"
+            class="bg-white hover:bg-acai-50 text-acai-800 border border-acai-300 font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer shadow-sm"
+          >
+            <i class="fa-solid fa-pen-to-square"></i>
+            <span>Editar pedido</span>
+          </button>
+
+          <button
+            id="btn-modal-save-edit"
+            type="button"
+            class="hidden bg-acai-700 hover:bg-acai-800 text-white font-extrabold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer shadow-md"
+          >
+            <i class="fa-solid fa-floppy-disk"></i>
+            <span>Salvar alterações</span>
+          </button>
+
+          <button
+            id="btn-modal-cancel-edit"
+            type="button"
+            class="hidden bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer"
+          >
+            <i class="fa-solid fa-rotate-left"></i>
+            <span>Cancelar edição</span>
+          </button>
+        </div>
+
+        <!-- Lado Direito: Pagamento e Fechar -->
+        <div class="flex items-center gap-2.5">
+          <!-- Botão Marcar como Pago (visível se Pendente) -->
+          <button
+            id="btn-modal-mark-paid"
+            type="button"
+            class="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer shadow-md"
+          >
+            <i class="fa-solid fa-cash-register"></i>
+            <span>Marcar como pago</span>
+          </button>
+
+          <!-- Indicador quando já está Pago -->
+          <div
+            id="badge-modal-already-paid"
+            class="hidden bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold px-4 py-2 rounded-xl text-xs items-center gap-2"
+          >
+            <i class="fa-solid fa-circle-check text-emerald-600"></i>
+            <span>Pagamento confirmado</span>
+          </div>
+
+          <button
+            id="btn-modal-close-bottom"
+            type="button"
+            class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold px-4 py-2.5 rounded-xl text-sm transition cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Ponto de Entrada ES6 Module -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
