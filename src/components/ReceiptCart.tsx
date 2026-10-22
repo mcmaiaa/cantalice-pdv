@@ -1,0 +1,193 @@
+import React from 'react';
+import { useStore } from '../store';
+import { formatBRL, formatOrderCode, getCurrentBRDateTime } from '../utils/formatters';
+
+export const ReceiptCart: React.FC = () => {
+  const currentComandaItems = useStore((state) => state.currentComandaItems);
+  const nextOrderSequence = useStore((state) => state.nextOrderSequence);
+  const updateComandaFixedQuantity = useStore((state) => state.updateComandaFixedQuantity);
+  const removeComandaItem = useStore((state) => state.removeComandaItem);
+  const clearComandaItems = useStore((state) => state.clearComandaItems);
+  const finalizeNewOrder = useStore((state) => state.finalizeNewOrder);
+  const setActiveView = useStore((state) => state.setActiveView);
+
+  const { date, time } = getCurrentBRDateTime();
+  const provisionalCode = formatOrderCode(nextOrderSequence);
+
+  const totalCount = currentComandaItems.reduce(
+    (acc, item) => acc + (item.type === 'FIXED' ? item.quantity : 1),
+    0
+  );
+  const grandTotal = currentComandaItems.reduce((acc, item) => acc + item.subtotal, 0);
+
+  const handleCancel = () => {
+    if (currentComandaItems.length > 0) {
+      const confirmLeave = window.confirm(
+        'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda?'
+      );
+      if (!confirmLeave) return;
+    }
+    clearComandaItems();
+    setActiveView('ORDERS_BOARD');
+  };
+
+  return (
+    <section className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 flex flex-col max-h-[calc(100vh-7.5rem)]">
+      <div className="receipt-card rounded-2xl shadow-lg border border-acai-200/80 flex flex-col overflow-hidden flex-1">
+        {/* Topo da Comanda */}
+        <div className="bg-acai-50/90 border-b-2 border-dashed border-acai-200 px-6 py-4">
+          <div className="flex items-center justify-between mb-1">
+            <div className="flex items-center gap-2">
+              <i className="fa-solid fa-file-invoice text-acai-700"></i>
+              <h2 className="text-lg font-extrabold text-acai-900 uppercase tracking-tight">
+                Comanda do pedido
+              </h2>
+            </div>
+            <span className="font-mono font-bold text-sm bg-acai-900 text-amber-300 px-2.5 py-0.5 rounded-md">
+              {provisionalCode}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-xs text-gray-500 font-medium">
+            <span>Açaíteria Cantalice • Balcão 01</span>
+            <span className="font-mono">{date} • {time}</span>
+          </div>
+        </div>
+
+        {/* Lista Central de Itens da Comanda */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 divide-y divide-gray-100 min-h-[260px] max-h-[380px]">
+          {currentComandaItems.length === 0 ? (
+            <div className="h-56 flex flex-col items-center justify-center text-center px-4 text-gray-400">
+              <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mb-3 text-gray-400">
+                <i className="fa-solid fa-basket-shopping text-xl"></i>
+              </div>
+              <p className="text-sm font-bold text-gray-600">Comanda vazia</p>
+              <p className="text-xs text-gray-400 mt-1">
+                Pese uma porção de açaí no self-service ou clique em "Adicionar" nos produtos ao lado.
+              </p>
+            </div>
+          ) : (
+            currentComandaItems.map((item) => (
+              <div key={item.uid} className="py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    {item.type === 'SELF_SERVICE' ? (
+                      <span className="bg-acai-100 text-acai-800 text-[10px] font-extrabold px-2 py-0.5 rounded uppercase">
+                        Peso
+                      </span>
+                    ) : (
+                      <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded uppercase">
+                        Fixo
+                      </span>
+                    )}
+                    <h4 className="font-bold text-gray-900 text-sm truncate">{item.name}</h4>
+                  </div>
+                  <p className="text-xs text-gray-500 font-mono mt-0.5">
+                    {item.type === 'SELF_SERVICE' ? (
+                      <>
+                        <strong>{item.weightGrams} g</strong> × {formatBRL(item.pricePerKg)}/kg
+                      </>
+                    ) : (
+                      <>{formatBRL(item.unitPrice)} un.</>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {item.type === 'FIXED' && (
+                    <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5 border border-gray-200">
+                      <button
+                        type="button"
+                        onClick={() => updateComandaFixedQuantity(item.uid, -1)}
+                        className="w-6 h-6 rounded bg-white hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center text-xs"
+                      >
+                        -
+                      </button>
+                      <span className="font-mono font-bold text-xs px-1 text-gray-800">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateComandaFixedQuantity(item.uid, 1)}
+                        className="w-6 h-6 rounded bg-white hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center text-xs"
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+
+                  <span className="font-mono font-extrabold text-sm text-acai-900">
+                    {formatBRL(item.subtotal)}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => removeComandaItem(item.uid)}
+                    className="w-7 h-7 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition cursor-pointer"
+                    title="Remover item"
+                  >
+                    <i className="fa-regular fa-trash-can text-xs"></i>
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Rodapé da Comanda (Totais + Ações) */}
+        <div className="bg-gray-50 border-t-2 border-dashed border-gray-200 px-6 py-4 space-y-4">
+          <div className="space-y-1.5 text-sm">
+            <div className="flex justify-between text-gray-600">
+              <span>Quantidade de itens / porções:</span>
+              <span className="font-bold text-gray-800">{totalCount} itens</span>
+            </div>
+            <div className="flex justify-between text-gray-600">
+              <span>Subtotal dos itens:</span>
+              <span className="font-mono font-semibold text-gray-800">{formatBRL(grandTotal)}</span>
+            </div>
+            <div className="pt-2 border-t border-gray-200 flex items-baseline justify-between">
+              <span className="text-base font-extrabold text-acai-900">Valor total do pedido</span>
+              <span className="text-2xl font-extrabold text-acai-800 font-mono">
+                {formatBRL(grandTotal)}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              disabled={currentComandaItems.length === 0}
+              onClick={() => finalizeNewOrder()}
+              className="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-acai-700 hover:bg-acai-800 text-white"
+            >
+              <i className="fa-solid fa-check-double"></i>
+              <span>Finalizar pedido</span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={currentComandaItems.length === 0}
+                onClick={clearComandaItems}
+                className="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-red-700 hover:bg-red-50 border border-gray-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+              >
+                <i className="fa-regular fa-trash-can"></i>
+                <span>Limpar comanda</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-200/70 border border-gray-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <i className="fa-solid fa-xmark"></i>
+                <span>Cancelar pedido</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="receipt-zig-bottom"></div>
+      </div>
+    </section>
+  );
+};

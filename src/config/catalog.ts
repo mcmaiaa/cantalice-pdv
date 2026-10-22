@@ -1,11 +1,9 @@
-/**
- * Catálogo de produtos de preço fixo e configuração padrão do Self-Service por peso
- */
+import { FixedProduct } from '../types';
 
 export const DEFAULT_PRICE_PER_KG = 60.00;
 export const DEFAULT_WEIGHT_GRAMS = 350;
 
-export const FIXED_PRODUCTS_CATALOG = [
+export const FIXED_PRODUCTS_CATALOG: FixedProduct[] = [
   {
     id: 'copo-300',
     name: 'Açaí no Copo 300ml',
@@ -56,7 +54,7 @@ export const FIXED_PRODUCTS_CATALOG = [
     name: 'Refrigerante Lata 350ml',
     description: 'Guaraná ou Cola gelado',
     price: 6.50,
-    icon: 'fa-can-food',
+    icon: 'fa-bottle-droplet',
     badge: '350 ml',
     colorClass: 'bg-red-100 text-red-700'
   }
@@ -64,11 +62,6 @@ export const FIXED_PRODUCTS_CATALOG = [
 
 export const catalog = FIXED_PRODUCTS_CATALOG;
 
-/**
- * Busca um produto de preço fixo pelo ID
- * @param {string} productId
- * @returns {object|undefined}
- */
-export function getFixedProductById(productId) {
+export function getFixedProductById(productId: string): FixedProduct | undefined {
   return FIXED_PRODUCTS_CATALOG.find((p) => p.id === productId);
 }

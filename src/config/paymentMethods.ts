@@ -1,8 +1,6 @@
-/**
- * Formas de pagamento e respectivas taxas (%) sincronizadas com a aba "Taxas_Metas" da Planilha
- */
+import { PaymentMethodOption } from '../types';
 
-export const paymentMethods = [
+export const paymentMethods: PaymentMethodOption[] = [
   { name: 'Pix', fee: 0.0 },
   { name: 'Dinheiro', fee: 0.0 },
   { name: 'Cartão de Débito', fee: 1.5 },
@@ -12,11 +10,6 @@ export const paymentMethods = [
   { name: 'Outros / Voucher', fee: 2.0 }
 ];
 
-/**
- * Retorna o objeto da forma de pagamento pelo nome (ou Pix como padrão)
- * @param {string} name
- * @returns {{ name: string, fee: number }}
- */
-export function getPaymentMethodByName(name) {
+export function getPaymentMethodByName(name: string): PaymentMethodOption {
   return paymentMethods.find((method) => method.name === name) || paymentMethods[0];
 }

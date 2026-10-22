@@ -1,0 +1,422 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import {
+  Order,
+  OrderItem,
+  OrderFilter,
+  ActiveView,
+  ToastMessage,
+  FixedProduct,
+  NewProductPayload
+} from './types';
+import {
+  roundCurrency,
+  formatOrderCode,
+  getCurrentBRDateTime,
+  generateUid,
+  calculateSelfServiceValue
+} from './utils/formatters';
+import {
+  DEFAULT_PRICE_PER_KG,
+  DEFAULT_WEIGHT_GRAMS,
+  FIXED_PRODUCTS_CATALOG
+} from './config/catalog';
+
+interface AppStore {
+  // Navegação e Notificações
+  activeView: ActiveView;
+  setActiveView: (view: ActiveView) => void;
+  toasts: ToastMessage[];
+  addToast: (message: string, type?: ToastMessage['type']) => void;
+  removeToast: (id: string) => void;
+
+  // Gerência / Configurações Protegidas por Senha
+  isPasswordGateOpen: boolean;
+  isSettingsOpen: boolean;
+  openPasswordGate: () => void;
+  closePasswordGate: () => void;
+  unlockSettings: () => void;
+  closeSettings: () => void;
+
+  // Catálogo de Produtos
+  products: FixedProduct[];
+  addProduct: (payload: NewProductPayload) => void;
+  updateProduct: (id: string, updates: Partial<FixedProduct>) => void;
+  deleteProduct: (id: string) => void;
+
+  // Tela 1: Quadro de Pedidos
+  orders: Order[];
+  nextOrderSequence: number;
+  currentFilter: OrderFilter;
+  setFilter: (filter: OrderFilter) => void;
+  markOrderAsPaid: (orderId: number, paymentMethod?: string) => void;
+
+  // Tela 2: Novo Pedido e Balança
+  currentComandaItems: OrderItem[];
+  simulatedWeightGrams: number;
+  currentPricePerKg: number;
+  setSimulatedWeight: (grams: number) => void;
+  adjustSimulatedWeight: (delta: number) => void;
+  setPricePerKg: (val: number) => void;
+  addSelfServiceToComanda: () => void;
+  addFixedProductToComanda: (productId: string) => void;
+  updateComandaFixedQuantity: (uid: string, delta: number) => void;
+  removeComandaItem: (uid: string) => void;
+  clearComandaItems: () => void;
+  finalizeNewOrder: () => Order | null;
+
+  // Tela 3: Modal de Detalhes e Edição
+  activeModalOrderId: number | null;
+  isModalEditing: boolean;
+  modalDraftItems: OrderItem[];
+  openOrderModal: (orderId: number) => void;
+  closeOrderModal: () => void;
+  enterModalEdit: () => void;
+  cancelModalEdit: () => void;
+  modalAdjustFixedQty: (uid: string, delta: number) => void;
+  modalAdjustWeight: (uid: string, delta: number) => void;
+  modalSetWeight: (uid: string, grams: number) => void;
+  modalRemoveItem: (uid: string) => void;
+  modalAddSelfService: (grams: number) => void;
+  modalAddFixed: (productId: string) => void;
+  saveModalChanges: () => void;
+  markActiveModalAsPaid: (paymentMethod?: string) => void;
+}
+
+export const useStore = create<AppStore>()(
+  persist(
+    (set, get) => ({
+      activeView: 'ORDERS_BOARD',
+      setActiveView: (view) => set({ activeView: view }),
+      toasts: [],
+      addToast: (message, type = 'success') => {
+        const id = generateUid();
+        set((state) => ({ toasts: [...state.toasts, { id, message, type }] }));
+        setTimeout(() => get().removeToast(id), 3000);
+      },
+      removeToast: (id) =>
+        set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
+
+      // Configurações e Senha
+      isPasswordGateOpen: false,
+      isSettingsOpen: false,
+      openPasswordGate: () => set({ isPasswordGateOpen: true }),
+      closePasswordGate: () => set({ isPasswordGateOpen: false }),
+      unlockSettings: () => set({ isPasswordGateOpen: false, isSettingsOpen: true }),
+      closeSettings: () => set({ isSettingsOpen: false }),
+
+      // Catálogo de Produtos
+      products: FIXED_PRODUCTS_CATALOG,
+      addProduct: (payload) => {
+        const newProduct: FixedProduct = {
+          ...payload,
+          id: 'prod-' + Date.now().toString(36)
+        };
+        set((state) => ({ products: [...state.products, newProduct] }));
+        get().addToast(`Produto "${newProduct.name}" adicionado com sucesso!`, 'success');
+      },
+      updateProduct: (id, updates) => {
+        set((state) => ({
+          products: state.products.map((p) => (p.id === id ? { ...p, ...updates } : p))
+        }));
+        get().addToast('Produto atualizado com sucesso!', 'success');
+      },
+      deleteProduct: (id) => {
+        set((state) => ({
+          products: state.products.filter((p) => p.id !== id)
+        }));
+        get().addToast('Produto removido do cardápio!', 'warning');
+      },
+
+      orders: [],
+      nextOrderSequence: 1,
+      currentFilter: 'ALL',
+      setFilter: (filter) => set({ currentFilter: filter }),
+      markOrderAsPaid: (orderId, paymentMethod = 'Pix') => {
+        const order = get().orders.find((o) => o.id === orderId);
+        if (!order) return;
+        set((state) => ({
+          orders: state.orders.map((o) =>
+            o.id === orderId ? { ...o, status: 'PAID', paymentMethod } : o
+          )
+        }));
+        get().addToast(`Pedido ${order.code} marcado como pago!`, 'paid');
+      },
+
+      currentComandaItems: [],
+      simulatedWeightGrams: DEFAULT_WEIGHT_GRAMS,
+      currentPricePerKg: DEFAULT_PRICE_PER_KG,
+      setSimulatedWeight: (grams) =>
+        set({ simulatedWeightGrams: Math.max(0, Math.min(10000, Number(grams) || 0)) }),
+      adjustSimulatedWeight: (delta) =>
+        set((state) => ({
+          simulatedWeightGrams: Math.max(20, state.simulatedWeightGrams + delta)
+        })),
+      setPricePerKg: (val) => {
+        const parsed = Math.max(0, roundCurrency(val));
+        set({ currentPricePerKg: parsed });
+        get().addToast(`Preço do quilo atualizado para R$ ${parsed.toFixed(2).replace('.', ',')}/kg`, 'success');
+      },
+      addSelfServiceToComanda: () => {
+        const { simulatedWeightGrams, currentPricePerKg } = get();
+        if (simulatedWeightGrams <= 0 || currentPricePerKg <= 0) return;
+
+        const subtotal = calculateSelfServiceValue(simulatedWeightGrams, currentPricePerKg);
+        const item: OrderItem = {
+          uid: generateUid(),
+          type: 'SELF_SERVICE',
+          name: 'Self-service de açaí',
+          weightGrams: simulatedWeightGrams,
+          pricePerKg: currentPricePerKg,
+          subtotal
+        };
+        set((state) => ({ currentComandaItems: [...state.currentComandaItems, item] }));
+        get().addToast(`Self-service (${item.weightGrams}g) adicionado à comanda!`);
+      },
+      addFixedProductToComanda: (productId) => {
+        const prod = get().products.find((p) => p.id === productId);
+        if (!prod) return;
+
+        set((state) => {
+          const existing = state.currentComandaItems.find(
+            (i) => i.type === 'FIXED' && i.productId === productId
+          );
+          if (existing && existing.type === 'FIXED') {
+            return {
+              currentComandaItems: state.currentComandaItems.map((i) =>
+                i.uid === existing.uid && i.type === 'FIXED'
+                  ? {
+                      ...i,
+                      quantity: i.quantity + 1,
+                      subtotal: roundCurrency((i.quantity + 1) * i.unitPrice)
+                    }
+                  : i
+              )
+            };
+          }
+          const newItem: OrderItem = {
+            uid: generateUid(),
+            type: 'FIXED',
+            productId: prod.id,
+            name: prod.name,
+            quantity: 1,
+            unitPrice: prod.price,
+            subtotal: roundCurrency(prod.price)
+          };
+          return { currentComandaItems: [...state.currentComandaItems, newItem] };
+        });
+      },
+      updateComandaFixedQuantity: (uid, delta) =>
+        set((state) => ({
+          currentComandaItems: state.currentComandaItems
+            .map((i) => {
+              if (i.uid !== uid || i.type !== 'FIXED') return i;
+              const nextQty = i.quantity + delta;
+              return nextQty > 0
+                ? { ...i, quantity: nextQty, subtotal: roundCurrency(nextQty * i.unitPrice) }
+                : null;
+            })
+            .filter(Boolean) as OrderItem[]
+        })),
+      removeComandaItem: (uid) =>
+        set((state) => ({
+          currentComandaItems: state.currentComandaItems.filter((i) => i.uid !== uid)
+        })),
+      clearComandaItems: () => set({ currentComandaItems: [] }),
+      finalizeNewOrder: () => {
+        const { currentComandaItems, nextOrderSequence } = get();
+        if (currentComandaItems.length === 0) return null;
+
+        const { date, time } = getCurrentBRDateTime();
+        const total = roundCurrency(
+          currentComandaItems.reduce((acc, item) => acc + item.subtotal, 0)
+        );
+        const newOrder: Order = {
+          id: nextOrderSequence,
+          code: formatOrderCode(nextOrderSequence),
+          date,
+          time,
+          status: 'PENDING',
+          items: [...currentComandaItems],
+          total
+        };
+
+        set((state) => ({
+          orders: [newOrder, ...state.orders],
+          nextOrderSequence: state.nextOrderSequence + 1,
+          currentComandaItems: [],
+          activeView: 'ORDERS_BOARD'
+        }));
+
+        get().addToast(`Pedido ${newOrder.code} criado com sucesso!`, 'success');
+        return newOrder;
+      },
+
+      activeModalOrderId: null,
+      isModalEditing: false,
+      modalDraftItems: [],
+      openOrderModal: (orderId) => {
+        const order = get().orders.find((o) => o.id === orderId);
+        if (!order) return;
+        set({
+          activeModalOrderId: orderId,
+          isModalEditing: false,
+          modalDraftItems: JSON.parse(JSON.stringify(order.items))
+        });
+      },
+      closeOrderModal: () =>
+        set({ activeModalOrderId: null, isModalEditing: false, modalDraftItems: [] }),
+      enterModalEdit: () => set({ isModalEditing: true }),
+      cancelModalEdit: () => {
+        const order = get().orders.find((o) => o.id === get().activeModalOrderId);
+        set({
+          isModalEditing: false,
+          modalDraftItems: order ? JSON.parse(JSON.stringify(order.items)) : []
+        });
+      },
+      modalAdjustFixedQty: (uid, delta) =>
+        set((state) => ({
+          modalDraftItems: state.modalDraftItems
+            .map((i) => {
+              if (i.uid !== uid || i.type !== 'FIXED') return i;
+              const nextQty = i.quantity + delta;
+              return nextQty > 0
+                ? { ...i, quantity: nextQty, subtotal: roundCurrency(nextQty * i.unitPrice) }
+                : null;
+            })
+            .filter(Boolean) as OrderItem[]
+        })),
+      modalAdjustWeight: (uid, delta) =>
+        set((state) => ({
+          modalDraftItems: state.modalDraftItems.map((i) => {
+            if (i.uid !== uid || i.type !== 'SELF_SERVICE') return i;
+            const nextWeight = Math.max(20, i.weightGrams + delta);
+            return {
+              ...i,
+              weightGrams: nextWeight,
+              subtotal: calculateSelfServiceValue(nextWeight, i.pricePerKg)
+            };
+          })
+        })),
+      modalSetWeight: (uid, grams) =>
+        set((state) => ({
+          modalDraftItems: state.modalDraftItems.map((i) => {
+            if (i.uid !== uid || i.type !== 'SELF_SERVICE') return i;
+            const validGrams = Math.max(20, Number(grams) || 20);
+            return {
+              ...i,
+              weightGrams: validGrams,
+              subtotal: calculateSelfServiceValue(validGrams, i.pricePerKg)
+            };
+          })
+        })),
+      modalRemoveItem: (uid) =>
+        set((state) => ({
+          modalDraftItems: state.modalDraftItems.filter((i) => i.uid !== uid)
+        })),
+      modalAddSelfService: (grams) => {
+        const { currentPricePerKg } = get();
+        if (grams <= 0) return;
+        const item: OrderItem = {
+          uid: generateUid(),
+          type: 'SELF_SERVICE',
+          name: 'Self-service de açaí',
+          weightGrams: grams,
+          pricePerKg: currentPricePerKg,
+          subtotal: calculateSelfServiceValue(grams, currentPricePerKg)
+        };
+        set((state) => ({ modalDraftItems: [...state.modalDraftItems, item] }));
+      },
+      modalAddFixed: (productId) => {
+        const prod = get().products.find((p) => p.id === productId);
+        if (!prod) return;
+        set((state) => {
+          const existing = state.modalDraftItems.find(
+            (i) => i.type === 'FIXED' && i.productId === productId
+          );
+          if (existing && existing.type === 'FIXED') {
+            return {
+              modalDraftItems: state.modalDraftItems.map((i) =>
+                i.uid === existing.uid && i.type === 'FIXED'
+                  ? {
+                      ...i,
+                      quantity: i.quantity + 1,
+                      subtotal: roundCurrency((i.quantity + 1) * i.unitPrice)
+                    }
+                  : i
+              )
+            };
+          }
+          return {
+            modalDraftItems: [
+              ...state.modalDraftItems,
+              {
+                uid: generateUid(),
+                type: 'FIXED',
+                productId: prod.id,
+                name: prod.name,
+                quantity: 1,
+                unitPrice: prod.price,
+                subtotal: roundCurrency(prod.price)
+              }
+            ]
+          };
+        });
+      },
+      saveModalChanges: () => {
+        const { activeModalOrderId, modalDraftItems, orders } = get();
+        if (!activeModalOrderId || modalDraftItems.length === 0) return;
+
+        const newTotal = roundCurrency(
+          modalDraftItems.reduce((acc, i) => acc + i.subtotal, 0)
+        );
+        set({
+          orders: orders.map((o) =>
+            o.id === activeModalOrderId
+              ? { ...o, items: [...modalDraftItems], total: newTotal }
+              : o
+          ),
+          isModalEditing: false
+        });
+        get().addToast('Alterações salvas com sucesso!', 'success');
+      },
+      markActiveModalAsPaid: (paymentMethod = 'Pix') => {
+        const { activeModalOrderId, isModalEditing, modalDraftItems, orders } = get();
+        if (!activeModalOrderId) return;
+
+        let items = modalDraftItems;
+        if (!isModalEditing) {
+          const curr = orders.find((o) => o.id === activeModalOrderId);
+          if (curr) items = curr.items;
+        }
+        const total = roundCurrency(items.reduce((acc, i) => acc + i.subtotal, 0));
+
+        set({
+          orders: orders.map((o) =>
+            o.id === activeModalOrderId
+              ? { ...o, status: 'PAID', items: [...items], total, paymentMethod }
+              : o
+          ),
+          isModalEditing: false
+        });
+        get().addToast(`Pagamento confirmado via ${paymentMethod}!`, 'paid');
+      }
+    }),
+    {
+      name: 'cantalice_pdv_storage',
+      partialize: (state) => ({
+        orders: state.orders,
+        nextOrderSequence: state.nextOrderSequence,
+        currentPricePerKg: state.currentPricePerKg,
+        products: state.products
+      }),
+      onRehydrateStorage: () => (state) => {
+        if (state && state.products) {
+          state.products = state.products.map((p) =>
+            p.icon === 'fa-can-food' ? { ...p, icon: 'fa-bottle-droplet' } : p
+          );
+        }
+      }
+    }
+  )
+);
