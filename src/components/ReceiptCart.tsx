@@ -5,14 +5,20 @@ import { formatBRL, formatOrderCode, getCurrentBRDateTime } from '../utils/forma
 export const ReceiptCart: React.FC = () => {
   const currentComandaItems = useStore((state) => state.currentComandaItems);
   const nextOrderSequence = useStore((state) => state.nextOrderSequence);
+  const orders = useStore((state) => state.orders);
+  const editingOrderId = useStore((state) => state.editingOrderId);
+  const saveEditingOrder = useStore((state) => state.saveEditingOrder);
+  const cancelEditingOrder = useStore((state) => state.cancelEditingOrder);
   const updateComandaFixedQuantity = useStore((state) => state.updateComandaFixedQuantity);
   const removeComandaItem = useStore((state) => state.removeComandaItem);
   const clearComandaItems = useStore((state) => state.clearComandaItems);
   const finalizeNewOrder = useStore((state) => state.finalizeNewOrder);
   const setActiveView = useStore((state) => state.setActiveView);
+  const openConfirmModal = useStore((state) => state.openConfirmModal);
 
   const { date, time } = getCurrentBRDateTime();
-  const provisionalCode = formatOrderCode(nextOrderSequence);
+  const editingOrder = orders.find((o) => o.id === editingOrderId);
+  const displayCode = editingOrder ? editingOrder.code : formatOrderCode(nextOrderSequence);
 
   const totalCount = currentComandaItems.reduce(
     (acc, item) => acc + (item.type === 'FIXED' ? item.quantity : 1),
@@ -20,15 +26,45 @@ export const ReceiptCart: React.FC = () => {
   );
   const grandTotal = currentComandaItems.reduce((acc, item) => acc + item.subtotal, 0);
 
+  const handleClear = () => {
+    if (currentComandaItems.length === 0) return;
+    openConfirmModal({
+      title: 'Limpar todos os itens?',
+      message: 'Deseja realmente remover todos os itens adicionados a esta comanda?',
+      confirmText: 'Limpar comanda',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+      onConfirm: () => clearComandaItems()
+    });
+  };
+
   const handleCancel = () => {
     if (currentComandaItems.length > 0) {
-      const confirmLeave = window.confirm(
-        'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda?'
-      );
-      if (!confirmLeave) return;
+      openConfirmModal({
+        title: editingOrderId ? 'Cancelar edição do pedido?' : 'Descartar comanda?',
+        message: editingOrderId
+          ? 'Deseja descartar as alterações feitas e voltar para o quadro de pedidos?'
+          : 'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda?',
+        confirmText: editingOrderId ? 'Sim, descartar alterações' : 'Sim, descartar comanda',
+        cancelText: 'Continuar na comanda',
+        variant: 'warning',
+        onConfirm: () => {
+          if (editingOrderId) {
+            cancelEditingOrder();
+          } else {
+            clearComandaItems();
+            setActiveView('ORDERS_BOARD');
+          }
+        }
+      });
+      return;
     }
-    clearComandaItems();
-    setActiveView('ORDERS_BOARD');
+    if (editingOrderId) {
+      cancelEditingOrder();
+    } else {
+      clearComandaItems();
+      setActiveView('ORDERS_BOARD');
+    }
   };
 
   return (
@@ -43,9 +79,16 @@ export const ReceiptCart: React.FC = () => {
                 Comanda do pedido
               </h2>
             </div>
-            <span className="font-mono font-bold text-sm bg-acai-900 text-amber-300 px-2.5 py-0.5 rounded-md">
-              {provisionalCode}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {editingOrder && (
+                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-400 text-acai-950">
+                  Editando
+                </span>
+              )}
+              <span className="font-mono font-bold text-sm bg-acai-900 text-amber-300 px-2.5 py-0.5 rounded-md">
+                {displayCode}
+              </span>
+            </div>
           </div>
           <div className="flex items-center justify-between text-xs text-gray-500 font-medium">
             <span>Açaíteria Cantalice • Balcão 01</span>
@@ -98,7 +141,7 @@ export const ReceiptCart: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => updateComandaFixedQuantity(item.uid, -1)}
-                        className="w-6 h-6 rounded bg-white hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center text-xs"
+                        className="w-6 h-6 rounded bg-white hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center text-xs cursor-pointer"
                       >
                         -
                       </button>
@@ -108,7 +151,7 @@ export const ReceiptCart: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => updateComandaFixedQuantity(item.uid, 1)}
-                        className="w-6 h-6 rounded bg-white hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center text-xs"
+                        className="w-6 h-6 rounded bg-white hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center text-xs cursor-pointer"
                       >
                         +
                       </button>
@@ -153,21 +196,33 @@ export const ReceiptCart: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 pt-1">
-            <button
-              type="button"
-              disabled={currentComandaItems.length === 0}
-              onClick={() => finalizeNewOrder()}
-              className="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-acai-700 hover:bg-acai-800 text-white"
-            >
-              <i className="fa-solid fa-check-double"></i>
-              <span>Finalizar pedido</span>
-            </button>
+            {editingOrder ? (
+              <button
+                type="button"
+                disabled={currentComandaItems.length === 0}
+                onClick={() => saveEditingOrder()}
+                className="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                <i className="fa-solid fa-floppy-disk"></i>
+                <span>Salvar alterações</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={currentComandaItems.length === 0}
+                onClick={() => finalizeNewOrder()}
+                className="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-acai-700 hover:bg-acai-800 text-white"
+              >
+                <i className="fa-solid fa-check-double"></i>
+                <span>Finalizar pedido</span>
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={currentComandaItems.length === 0}
-                onClick={clearComandaItems}
+                onClick={handleClear}
                 className="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-red-700 hover:bg-red-50 border border-gray-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
               >
                 <i className="fa-regular fa-trash-can"></i>
@@ -180,7 +235,7 @@ export const ReceiptCart: React.FC = () => {
                 className="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-200/70 border border-gray-200 transition cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <i className="fa-solid fa-xmark"></i>
-                <span>Cancelar pedido</span>
+                <span>{editingOrder ? 'Cancelar edição' : 'Cancelar pedido'}</span>
               </button>
             </div>
           </div>

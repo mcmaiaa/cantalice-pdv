@@ -9,7 +9,7 @@ interface OrderCardProps {
 
 export const OrderCard: React.FC<OrderCardProps> = ({ order }) => {
   const openOrderModal = useStore((state) => state.openOrderModal);
-  const markOrderAsPaid = useStore((state) => state.markOrderAsPaid);
+  const openPaymentModal = useStore((state) => state.openPaymentModal);
 
   const isPending = order.status === 'PENDING';
   const maxVisibleItems = 3;
@@ -99,17 +99,17 @@ export const OrderCard: React.FC<OrderCardProps> = ({ order }) => {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              markOrderAsPaid(order.id);
+              openPaymentModal(order.id);
             }}
             className="w-full bg-acai-800 hover:bg-acai-900 active:scale-[0.99] text-white font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
           >
-            <i className="fa-solid fa-check-circle text-amber-300"></i>
+            <i className="fa-solid fa-cash-register text-amber-300"></i>
             <span>Marcar como pago</span>
           </button>
         ) : (
           <div className="w-full bg-emerald-600/10 border border-emerald-500/30 text-emerald-900 font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 select-none">
             <i className="fa-solid fa-circle-check text-emerald-600"></i>
-            <span>Pagamento confirmado</span>
+            <span className="truncate">Pagamento confirmado ({order.paymentMethod || 'Pix'})</span>
           </div>
         )}
       </div>

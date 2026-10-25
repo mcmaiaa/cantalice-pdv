@@ -4,7 +4,9 @@ import { Header } from './components/Header';
 import { OrdersBoardView } from './views/OrdersBoardView';
 import { NewOrderView } from './views/NewOrderView';
 import { OrderDetailsModal } from './components/OrderDetailsModal';
+import { PaymentModal } from './components/PaymentModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ConfirmModal } from './components/ConfirmModal';
 
 export const App: React.FC = () => {
   const activeView = useStore((state) => state.activeView);
@@ -21,8 +23,14 @@ export const App: React.FC = () => {
       {/* Modal de Detalhes e Edição */}
       <OrderDetailsModal />
 
+      {/* Modal Central de Formas de Pagamento */}
+      <PaymentModal />
+
       {/* Modal de Configurações Administrativas com Senha */}
       <SettingsModal />
+
+      {/* Modal Global de Confirmação (substitui window.confirm e alerts) */}
+      <ConfirmModal />
 
       {/* Sistema de Notificações Toast */}
       <div className="fixed bottom-6 right-6 z-[100] flex flex-col gap-2 pointer-events-none">

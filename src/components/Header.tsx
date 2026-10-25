@@ -10,6 +10,9 @@ export const Header: React.FC = () => {
   const currentComandaItems = useStore((state) => state.currentComandaItems);
   const clearComandaItems = useStore((state) => state.clearComandaItems);
   const openPasswordGate = useStore((state) => state.openPasswordGate);
+  const editingOrderId = useStore((state) => state.editingOrderId);
+  const cancelEditingOrder = useStore((state) => state.cancelEditingOrder);
+  const openConfirmModal = useStore((state) => state.openConfirmModal);
 
   const [clock, setClock] = useState(() => getCurrentBRDateTime());
 
@@ -22,17 +25,36 @@ export const Header: React.FC = () => {
 
   const handleBackToOrders = () => {
     if (currentComandaItems.length > 0) {
-      const confirmLeave = window.confirm(
-        'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda e voltar para o quadro de pedidos?'
-      );
-      if (!confirmLeave) return;
+      openConfirmModal({
+        title: editingOrderId ? 'Descartar alterações do pedido?' : 'Descartar comanda?',
+        message: editingOrderId
+          ? 'Existem alterações nesta comanda que ainda não foram salvas. Deseja realmente descartar e voltar ao quadro de pedidos?'
+          : 'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda e voltar para o quadro de pedidos?',
+        confirmText: editingOrderId ? 'Sim, descartar' : 'Sim, descartar comanda',
+        cancelText: 'Continuar na comanda',
+        variant: 'warning',
+        onConfirm: () => {
+          if (editingOrderId) {
+            cancelEditingOrder();
+          } else {
+            clearComandaItems();
+            setActiveView('ORDERS_BOARD');
+          }
+        }
+      });
+      return;
     }
-    clearComandaItems();
-    setActiveView('ORDERS_BOARD');
+    if (editingOrderId) {
+      cancelEditingOrder();
+    } else {
+      clearComandaItems();
+      setActiveView('ORDERS_BOARD');
+    }
   };
 
   const totalCount = orders.length;
   const provisionalCode = formatOrderCode(nextOrderSequence);
+  const editingOrder = orders.find((o) => o.id === editingOrderId);
 
   return (
     <header className="bg-gradient-to-r from-acai-900 via-acai-800 to-acai-700 text-white shadow-md sticky top-0 z-30">
@@ -121,13 +143,27 @@ export const Header: React.FC = () => {
               <div className="h-8 w-px bg-acai-600/80 hidden sm:block"></div>
 
               <div>
-                <div className="flex items-center gap-3">
-                  <h1 className="text-2xl font-extrabold text-white">Novo pedido</h1>
-                  <span className="bg-amber-300 text-acai-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
-                    Pedido {provisionalCode}
-                  </span>
-                </div>
-                <p className="text-sm text-acai-200">Adicione os itens à comanda e finalize o pedido</p>
+                {editingOrder ? (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <h1 className="text-2xl font-extrabold text-white">Alterando pedido</h1>
+                      <span className="bg-amber-300 text-acai-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
+                        Pedido {editingOrder.code}
+                      </span>
+                    </div>
+                    <p className="text-sm text-acai-200">Modifique a comanda usando a balança ou o cardápio</p>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <h1 className="text-2xl font-extrabold text-white">Novo pedido</h1>
+                      <span className="bg-amber-300 text-acai-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
+                        Pedido {provisionalCode}
+                      </span>
+                    </div>
+                    <p className="text-sm text-acai-200">Adicione os itens à comanda e finalize o pedido</p>
+                  </>
+                )}
               </div>
             </div>
 

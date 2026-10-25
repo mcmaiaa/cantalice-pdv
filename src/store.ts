@@ -22,6 +22,16 @@ import {
   FIXED_PRODUCTS_CATALOG
 } from './config/catalog';
 
+export interface ConfirmModalConfig {
+  title: string;
+  message: string;
+  confirmText?: string;
+  cancelText?: string;
+  variant?: 'danger' | 'warning' | 'info';
+  onConfirm: () => void;
+  onCancel?: () => void;
+}
+
 interface AppStore {
   // Navegação e Notificações
   activeView: ActiveView;
@@ -29,6 +39,11 @@ interface AppStore {
   toasts: ToastMessage[];
   addToast: (message: string, type?: ToastMessage['type']) => void;
   removeToast: (id: string) => void;
+
+  // Modal Global de Confirmação (substitui alerts e confirms nativos)
+  confirmModal: ConfirmModalConfig | null;
+  openConfirmModal: (config: ConfirmModalConfig) => void;
+  closeConfirmModal: () => void;
 
   // Gerência / Configurações Protegidas por Senha
   isPasswordGateOpen: boolean;
@@ -50,8 +65,16 @@ interface AppStore {
   currentFilter: OrderFilter;
   setFilter: (filter: OrderFilter) => void;
   markOrderAsPaid: (orderId: number, paymentMethod?: string) => void;
+  revertOrderPayment: (orderId: number) => void;
+  paymentModalOrderId: number | null;
+  openPaymentModal: (orderId: number) => void;
+  closePaymentModal: () => void;
 
-  // Tela 2: Novo Pedido e Balança
+  // Tela 2: Novo Pedido e Balança (também usada para Edição de Pedidos)
+  editingOrderId: number | null;
+  startEditingOrder: (orderId: number) => void;
+  saveEditingOrder: () => void;
+  cancelEditingOrder: () => void;
   currentComandaItems: OrderItem[];
   simulatedWeightGrams: number;
   currentPricePerKg: number;
@@ -88,6 +111,7 @@ export const useStore = create<AppStore>()(
     (set, get) => ({
       activeView: 'ORDERS_BOARD',
       setActiveView: (view) => set({ activeView: view }),
+      // Notificações e Confirmações
       toasts: [],
       addToast: (message, type = 'success') => {
         const id = generateUid();
@@ -96,6 +120,10 @@ export const useStore = create<AppStore>()(
       },
       removeToast: (id) =>
         set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
+
+      confirmModal: null,
+      openConfirmModal: (config) => set({ confirmModal: config }),
+      closeConfirmModal: () => set({ confirmModal: null }),
 
       // Configurações e Senha
       isPasswordGateOpen: false,
@@ -132,15 +160,29 @@ export const useStore = create<AppStore>()(
       nextOrderSequence: 1,
       currentFilter: 'ALL',
       setFilter: (filter) => set({ currentFilter: filter }),
+      paymentModalOrderId: null,
+      openPaymentModal: (orderId) => set({ paymentModalOrderId: orderId }),
+      closePaymentModal: () => set({ paymentModalOrderId: null }),
       markOrderAsPaid: (orderId, paymentMethod = 'Pix') => {
         const order = get().orders.find((o) => o.id === orderId);
         if (!order) return;
         set((state) => ({
           orders: state.orders.map((o) =>
             o.id === orderId ? { ...o, status: 'PAID', paymentMethod } : o
+          ),
+          paymentModalOrderId: null
+        }));
+        get().addToast(`Pedido ${order.code} marcado como pago via ${paymentMethod}!`, 'paid');
+      },
+      revertOrderPayment: (orderId) => {
+        const order = get().orders.find((o) => o.id === orderId);
+        if (!order) return;
+        set((state) => ({
+          orders: state.orders.map((o) =>
+            o.id === orderId ? { ...o, status: 'PENDING', paymentMethod: undefined } : o
           )
         }));
-        get().addToast(`Pedido ${order.code} marcado como pago!`, 'paid');
+        get().addToast(`Pagamento do Pedido ${order.code} revertido para Pendente!`, 'warning');
       },
 
       currentComandaItems: [],
@@ -222,9 +264,51 @@ export const useStore = create<AppStore>()(
         set((state) => ({
           currentComandaItems: state.currentComandaItems.filter((i) => i.uid !== uid)
         })),
+      editingOrderId: null,
+      startEditingOrder: (orderId) => {
+        const order = get().orders.find((o) => o.id === orderId);
+        if (!order) return;
+        set({
+          activeModalOrderId: null,
+          editingOrderId: orderId,
+          currentComandaItems: JSON.parse(JSON.stringify(order.items)),
+          activeView: 'NEW_ORDER'
+        });
+      },
+      saveEditingOrder: () => {
+        const { editingOrderId, currentComandaItems, orders } = get();
+        if (!editingOrderId || currentComandaItems.length === 0) return;
+        const order = orders.find((o) => o.id === editingOrderId);
+        if (!order) return;
+        const total = roundCurrency(
+          currentComandaItems.reduce((acc, item) => acc + item.subtotal, 0)
+        );
+        set((state) => ({
+          orders: state.orders.map((o) =>
+            o.id === editingOrderId
+              ? { ...o, items: [...currentComandaItems], total }
+              : o
+          ),
+          editingOrderId: null,
+          currentComandaItems: [],
+          activeView: 'ORDERS_BOARD'
+        }));
+        get().addToast(`Alterações do Pedido ${order.code} salvas com sucesso!`, 'success');
+      },
+      cancelEditingOrder: () => {
+        set({
+          editingOrderId: null,
+          currentComandaItems: [],
+          activeView: 'ORDERS_BOARD'
+        });
+      },
       clearComandaItems: () => set({ currentComandaItems: [] }),
       finalizeNewOrder: () => {
-        const { currentComandaItems, nextOrderSequence } = get();
+        const { editingOrderId, currentComandaItems, nextOrderSequence } = get();
+        if (editingOrderId !== null) {
+          get().saveEditingOrder();
+          return null;
+        }
         if (currentComandaItems.length === 0) return null;
 
         const { date, time } = getCurrentBRDateTime();
@@ -397,9 +481,11 @@ export const useStore = create<AppStore>()(
               ? { ...o, status: 'PAID', items: [...items], total, paymentMethod }
               : o
           ),
-          isModalEditing: false
+          isModalEditing: false,
+          paymentModalOrderId: null
         });
-        get().addToast(`Pagamento confirmado via ${paymentMethod}!`, 'paid');
+        const order = orders.find((o) => o.id === activeModalOrderId);
+        get().addToast(`Pedido ${order?.code || ''} marcado como pago via ${paymentMethod}!`, 'paid');
       }
     }),
     {
