@@ -1,0 +1,62 @@
+export type ItemType = 'SELF_SERVICE' | 'FIXED';
+
+export interface BaseItem {
+  uid: string;
+  type: ItemType;
+  name: string;
+  subtotal: number;
+}
+
+export interface SelfServiceItem extends BaseItem {
+  type: 'SELF_SERVICE';
+  weightGrams: number;
+  pricePerKg: number;
+}
+
+export interface FixedItem extends BaseItem {
+  type: 'FIXED';
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export type OrderItem = SelfServiceItem | FixedItem;
+
+export type OrderStatus = 'PENDING' | 'PAID';
+
+export interface Order {
+  id: number;
+  code: string;
+  date: string;
+  time: string;
+  status: OrderStatus;
+  items: OrderItem[];
+  total: number;
+  paymentMethod?: string;
+}
+
+export type OrderFilter = 'ALL' | 'PENDING' | 'PAID';
+export type ActiveView = 'ORDERS_BOARD' | 'NEW_ORDER';
+
+export interface ToastMessage {
+  id: string;
+  message: string;
+  type: 'success' | 'paid' | 'warning';
+}
+
+export interface FixedProduct {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  icon: string;
+  badge: string;
+  colorClass: string;
+}
+
+export type NewProductPayload = Omit<FixedProduct, 'id'>;
+
+export interface PaymentMethodOption {
+  name: string;
+  fee: number;
+}
