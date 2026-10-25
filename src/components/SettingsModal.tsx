@@ -42,6 +42,7 @@ export const SettingsModal: React.FC = () => {
   const updateProduct = useStore((state) => state.updateProduct);
   const deleteProduct = useStore((state) => state.deleteProduct);
   const addToast = useStore((state) => state.addToast);
+  const openConfirmModal = useStore((state) => state.openConfirmModal);
 
   // Estado da Senha
   const [pinInput, setPinInput] = useState('');
@@ -133,10 +134,14 @@ export const SettingsModal: React.FC = () => {
   };
 
   const handleDeleteProduct = (id: string, name: string) => {
-    const confirmDelete = window.confirm(`Deseja remover "${name}" do cardápio?`);
-    if (confirmDelete) {
-      deleteProduct(id);
-    }
+    openConfirmModal({
+      title: 'Remover produto?',
+      message: `Deseja realmente remover o produto "${name}" do cardápio?`,
+      confirmText: 'Sim, remover',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+      onConfirm: () => deleteProduct(id)
+    });
   };
 
   // 1. MODAL DE SOLICITAÇÃO DE SENHA (PIN 0805)
