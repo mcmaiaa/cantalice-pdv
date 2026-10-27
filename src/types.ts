@@ -60,3 +60,17 @@ export interface PaymentMethodOption {
   name: string;
   fee: number;
 }
+
+export type ScaleConnectionStatus =
+  | 'DISCONNECTED'
+  | 'CONNECTING'
+  | 'CONNECTED'
+  | 'UNSUPPORTED'
+  | 'ERROR';
+
+export interface ScaleReading {
+  weightGrams: number;
+  isStable: boolean;
+  hasTare: boolean;
+  rawMessage?: string;
+}
