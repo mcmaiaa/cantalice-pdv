@@ -13,6 +13,7 @@ export const Header: React.FC = () => {
   const editingOrderId = useStore((state) => state.editingOrderId);
   const cancelEditingOrder = useStore((state) => state.cancelEditingOrder);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
+  const isPhysicalScaleActive = useStore((state) => state.isPhysicalScaleActive);
 
   const [clock, setClock] = useState(() => getCurrentBRDateTime());
 
@@ -168,10 +169,17 @@ export const Header: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 bg-acai-950/40 px-3.5 py-2 rounded-xl border border-acai-600/40 text-xs text-acai-100">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>Balança Digital Ativa</span>
-              </div>
+              {isPhysicalScaleActive ? (
+                <div className="flex items-center gap-2 bg-emerald-950/40 px-3.5 py-2 rounded-xl border border-emerald-500/40 text-xs text-emerald-200">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  <span className="font-semibold">Balança USB Conectada</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 bg-acai-950/40 px-3.5 py-2 rounded-xl border border-acai-600/40 text-xs text-acai-200">
+                  <span className="w-2 h-2 rounded-full bg-slate-400"></span>
+                  <span>Pesagem Manual</span>
+                </div>
+              )}
 
               <button
                 type="button"
