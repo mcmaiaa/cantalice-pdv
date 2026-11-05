@@ -8,7 +8,7 @@ Este documento é a referência canônica para qualquer agente de IA ou desenvol
 
 * **Nome do Projeto:** `cantalice-pdv` (Açaíteria Cantalice — Sistema de Ponto de Venda e Comandas)
 * **Objetivo:** Sistema de frente de caixa (PDV) otimizado para operação rápida de balcão em uma açaíteria, incluindo:
-  * Venda de **Açaí Self-Service por Peso** com visor digital simulado de balança (o suporte a balança física é uma **implementação futura** planejada via Web Serial API).
+  * Venda de **Açaí Self-Service por Peso** com suporte duplo: leitura em tempo real de **balança física de checkout via cabo USB** (Web Serial API, protocolo Toledo P03 / UPX a 9600 baud) e **digitação manual direta** em gramas com fallback transparente caso desconectada.
   * Catálogo de **Produtos de Preço Fixo** (copos montados, milkshakes, picolés, bebidas).
   * **Comanda Lateral em Tempo Real** estilizada como recibo de papel serrilhado (suporta criação de novos pedidos e edição de pedidos existentes).
   * **Quadro de Pedidos** diário com cards estilo *Post-it*, filtros de status (`Todos`, `Pendentes`, `Pagos`) e baixa rápida de pagamento via modal centralizado.
@@ -177,10 +177,13 @@ O estado global é gerenciado pelo **Zustand** com o middleware `persist`.
    * `openPaymentModal(orderId)` e `closePaymentModal()`.
    * `markOrderAsPaid(orderId, paymentMethod)`: Registra pagamento e aplica status `'PAID'`.
    * `revertOrderPayment(orderId)`: Permite estornar/reverter um pedido pago de volta para `'PENDING'`.
-5. **Balança Digital Simulada:**
-   * `simulatedWeightGrams`: Peso atual no visor LCD simplificado (padrão: `350g`).
-   * `setSimulatedWeight(grams)`, `adjustSimulatedWeight(delta)` (ex: `+50g`, `-50g`).
-   * `addSelfServiceToComanda()`: Adiciona a pesagem atual como item na comanda.
+5. **Balança de Balcão e Integração Serial (`ScaleSimulator.tsx` + `scaleSerialService.ts`):**
+   * `simulatedWeightGrams`: Peso atual em gramas exibido no visor LCD.
+   * `scaleConnectionStatus`: Status da conexão serial (`'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'UNSUPPORTED' | 'ERROR'`).
+   * `isPhysicalScaleActive` e `isWeightStable`: Indicadores de hardware; quando a balança está ativa, a adição à comanda é bloqueada se o peso estiver instável/oscilando ou for `0g`.
+   * `setSimulatedWeight(grams)`: Digitação manual direta de peso pelo operador (sem botões de preset).
+   * `connectPhysicalScale()`, `disconnectPhysicalScale()`, `initPhysicalScaleAutoConnect()`: Ações assíncronas para controle da porta USB.
+   * `addSelfServiceToComanda()`: Adiciona a pesagem atual como item na comanda com validações de peso e estabilidade.
 
 ---
 
@@ -214,11 +217,13 @@ O estado global é gerenciado pelo **Zustand** com o middleware `persist`.
   `ID Venda | Data | Produto | Quantidade | Preço Unitário (R$) | Valor Bruto (R$) | Forma de Pagamento | Taxa (%) | Valor Taxa (R$) | Valor Líquido (R$)`.
 * Em versões futuras ou extensões, a comunicação com o Webhook pode ser restabelecida como um serviço em `src/services/sheetsService.ts`.
 
-### Balança Serial Física (Web Serial API) — ⏳ Implementação Futura
-> **Status:** **Planejado para versões futuras (NÃO implementado atualmente).**
-* **Comportamento Atual:** O sistema opera exclusivamente com o **Simulador de Balança Digital** (`ScaleSimulator.tsx`), no qual o operador insere o peso manualmente ou usa os presets (`200g`, `350g`, `500g`, `+50g`, `-50g`).
-* **Implementação Futura:** A integração com balanças físicas de checkout (UPX EA-20) será desenvolvida utilizando a **Web Serial API** do navegador (`navigator.serial`) através de conexão física por cabo USB para captura automática contínua de peso e tara.
-* **Aviso para Agentes de IA:** Não tente invocar APIs de porta serial ou assumir que há hardware conectado; qualquer trabalho nessa frente deve ser tratado como uma nova funcionalidade de roadmap.
+### Balança Serial Física (Web Serial API) — ✅ Implementado
+> **Status:** **Implementado e integrado.**
+* **Serviço de Comunicação (`src/services/scaleSerialService.ts`):** Singleton com controle de ciclo de vida da porta USB via `navigator.serial`.
+* **Configuração e Protocolo:** 9600 baud, 8N1. Parser estrito do protocolo de checkout Toledo P03 / UPX EA-20 com delimitadores `STX` (`\x02`) e `ETX` (`\x03`), capturando peso bruto/líquido e flag de estabilidade.
+* **Auto-reconexão:** Na montagem do componente, tenta auto-conectar silenciosamente caso a porta já tenha sido autorizada anteriormente via `navigator.serial.getPorts()`.
+* **Fallback e Digitação Manual:** Quando a balança estiver desconectada ou o navegador não suportar a Web Serial API (ex: Firefox/Safari), o sistema opera em modo manual onde o operador digita diretamente o peso em gramas em um campo numérico simples e limpo (sem botões de presets fixos).
+* **Segurança na Pesagem:** A adição à comanda é bloqueada caso o peso seja `0g` ou a balança esteja oscilando (`isWeightStable === false`).
 
 ---
 
@@ -235,5 +240,6 @@ Ao interagir com este repositório, você deve:
 3. **Verificação Obrigatória:**
    * Sempre teste a compilação com `npm run build` antes de finalizar qualquer intervenção.
    * Verifique se as dependências do `package.json` permanecem íntegras.
-4. **Reconhecer Limites de Integrações de Hardware:**
-   * A integração direta com balança física é estritamente uma **implementação futura**. O sistema opera atualmente 100% via simulação digital manual (`ScaleSimulator.tsx`). Não tente forçar acesso à Web Serial API a menos que solicitado como tarefa específica.
+4. **Boas Práticas com Hardware (Web Serial API):**
+   * Respeite a liberação de locks de streams (`reader.releaseLock()`) e fechamento assíncrono de portas no `scaleSerialService.ts` para evitar `InvalidStateError`.
+   * Sempre preserve o fallback transparente de digitação manual caso a Web Serial API não esteja disponível.

@@ -7,7 +7,9 @@ import {
   ActiveView,
   ToastMessage,
   FixedProduct,
-  NewProductPayload
+  NewProductPayload,
+  ScaleConnectionStatus,
+  ScaleReading
 } from './types';
 import {
   roundCurrency,
@@ -21,6 +23,7 @@ import {
   DEFAULT_WEIGHT_GRAMS,
   FIXED_PRODUCTS_CATALOG
 } from './config/catalog';
+import { scaleSerialService } from './services/scaleSerialService';
 
 export interface ConfirmModalConfig {
   title: string;
@@ -87,6 +90,16 @@ interface AppStore {
   removeComandaItem: (uid: string) => void;
   clearComandaItems: () => void;
   finalizeNewOrder: () => Order | null;
+
+  // Integração com Balança Física (Web Serial API)
+  scaleConnectionStatus: ScaleConnectionStatus;
+  isPhysicalScaleActive: boolean;
+  isWeightStable: boolean;
+  scaleErrorMessage: string | null;
+  connectPhysicalScale: () => Promise<boolean>;
+  disconnectPhysicalScale: () => Promise<void>;
+  setPhysicalWeight: (reading: ScaleReading) => void;
+  initPhysicalScaleAutoConnect: () => Promise<void>;
 
   // Tela 3: Modal de Detalhes e Edição
   activeModalOrderId: number | null;
@@ -188,11 +201,70 @@ export const useStore = create<AppStore>()(
       currentComandaItems: [],
       simulatedWeightGrams: DEFAULT_WEIGHT_GRAMS,
       currentPricePerKg: DEFAULT_PRICE_PER_KG,
+
+      // Estado da Balança Física
+      scaleConnectionStatus: scaleSerialService.getStatus(),
+      isPhysicalScaleActive: false,
+      isWeightStable: true,
+      scaleErrorMessage: null,
+
+      initPhysicalScaleAutoConnect: async () => {
+        // Registra listeners de stream e status da balança serial
+        scaleSerialService.onStatusChange((status, errorMsg) => {
+          const isConnected = status === 'CONNECTED';
+          set({
+            scaleConnectionStatus: status,
+            isPhysicalScaleActive: isConnected,
+            scaleErrorMessage: errorMsg || null,
+            // Quando conectada aguarda primeira leitura estável; quando desconectada considera estável para digitação manual
+            isWeightStable: !isConnected
+          });
+
+          if (isConnected) {
+            get().addToast('Balança USB conectada com sucesso!', 'success');
+          } else if (status === 'DISCONNECTED' && errorMsg) {
+            get().addToast(errorMsg, 'warning');
+          }
+        });
+
+        scaleSerialService.onReading((reading) => {
+          get().setPhysicalWeight(reading);
+        });
+
+        await scaleSerialService.initAutoConnect();
+      },
+
+      connectPhysicalScale: async () => {
+        return await scaleSerialService.requestAndConnect();
+      },
+
+      disconnectPhysicalScale: async () => {
+        await scaleSerialService.disconnect();
+        set({
+          isPhysicalScaleActive: false,
+          isWeightStable: true,
+          scaleConnectionStatus: 'DISCONNECTED',
+          scaleErrorMessage: null
+        });
+        get().addToast('Balança USB desconectada. Modo manual ativo.', 'warning');
+      },
+
+      setPhysicalWeight: (reading) => {
+        set({
+          simulatedWeightGrams: reading.weightGrams,
+          isWeightStable: reading.isStable
+        });
+      },
+
       setSimulatedWeight: (grams) =>
-        set({ simulatedWeightGrams: Math.max(0, Math.min(10000, Number(grams) || 0)) }),
+        set({
+          simulatedWeightGrams: Math.max(0, Math.min(30000, Number(grams) || 0)),
+          isWeightStable: true
+        }),
       adjustSimulatedWeight: (delta) =>
         set((state) => ({
-          simulatedWeightGrams: Math.max(20, state.simulatedWeightGrams + delta)
+          simulatedWeightGrams: Math.max(0, Math.min(30000, state.simulatedWeightGrams + delta)),
+          isWeightStable: true
         })),
       setPricePerKg: (val) => {
         const parsed = Math.max(0, roundCurrency(val));
@@ -200,8 +272,19 @@ export const useStore = create<AppStore>()(
         get().addToast(`Preço do quilo atualizado para R$ ${parsed.toFixed(2).replace('.', ',')}/kg`, 'success');
       },
       addSelfServiceToComanda: () => {
-        const { simulatedWeightGrams, currentPricePerKg } = get();
-        if (simulatedWeightGrams <= 0 || currentPricePerKg <= 0) return;
+        const { simulatedWeightGrams, currentPricePerKg, isPhysicalScaleActive, isWeightStable } = get();
+        if (simulatedWeightGrams <= 0) {
+          get().addToast('Informe o peso do açaí para adicionar à comanda.', 'warning');
+          return;
+        }
+        if (currentPricePerKg <= 0) {
+          get().addToast('Preço do quilo inválido.', 'warning');
+          return;
+        }
+        if (isPhysicalScaleActive && !isWeightStable) {
+          get().addToast('Aguarde a estabilização da balança para registrar o peso.', 'warning');
+          return;
+        }
 
         const subtotal = calculateSelfServiceValue(simulatedWeightGrams, currentPricePerKg);
         const item: OrderItem = {
