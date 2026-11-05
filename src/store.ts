@@ -24,6 +24,7 @@ import {
   FIXED_PRODUCTS_CATALOG
 } from './config/catalog';
 import { scaleSerialService } from './services/scaleSerialService';
+import { sendOrderToGoogleSheet } from './services/sheetsService';
 
 export interface ConfirmModalConfig {
   title: string;
@@ -55,6 +56,8 @@ interface AppStore {
   closePasswordGate: () => void;
   unlockSettings: () => void;
   closeSettings: () => void;
+  sheetWebhookUrl: string;
+  setSheetWebhookUrl: (url: string) => void;
 
   // Catálogo de Produtos
   products: FixedProduct[];
@@ -145,6 +148,11 @@ export const useStore = create<AppStore>()(
       closePasswordGate: () => set({ isPasswordGateOpen: false }),
       unlockSettings: () => set({ isPasswordGateOpen: false, isSettingsOpen: true }),
       closeSettings: () => set({ isSettingsOpen: false }),
+      sheetWebhookUrl: '',
+      setSheetWebhookUrl: (url) => {
+        set({ sheetWebhookUrl: url.trim() });
+        get().addToast('URL da planilha salva com sucesso!', 'success');
+      },
 
       // Catálogo de Produtos
       products: FIXED_PRODUCTS_CATALOG,
@@ -179,13 +187,17 @@ export const useStore = create<AppStore>()(
       markOrderAsPaid: (orderId, paymentMethod = 'Pix') => {
         const order = get().orders.find((o) => o.id === orderId);
         if (!order) return;
+        const paidOrder: Order = { ...order, status: 'PAID', paymentMethod };
         set((state) => ({
-          orders: state.orders.map((o) =>
-            o.id === orderId ? { ...o, status: 'PAID', paymentMethod } : o
-          ),
+          orders: state.orders.map((o) => (o.id === orderId ? paidOrder : o)),
           paymentModalOrderId: null
         }));
         get().addToast(`Pedido ${order.code} marcado como pago via ${paymentMethod}!`, 'paid');
+
+        const webhookUrl = get().sheetWebhookUrl;
+        if (webhookUrl) {
+          sendOrderToGoogleSheet(paidOrder, webhookUrl);
+        }
       },
       revertOrderPayment: (orderId) => {
         const order = get().orders.find((o) => o.id === orderId);
@@ -551,24 +563,30 @@ export const useStore = create<AppStore>()(
         const { activeModalOrderId, isModalEditing, modalDraftItems, orders } = get();
         if (!activeModalOrderId) return;
 
-        let items = modalDraftItems;
-        if (!isModalEditing) {
-          const curr = orders.find((o) => o.id === activeModalOrderId);
-          if (curr) items = curr.items;
-        }
+        const curr = orders.find((o) => o.id === activeModalOrderId);
+        if (!curr) return;
+
+        const items = isModalEditing ? modalDraftItems : curr.items;
         const total = roundCurrency(items.reduce((acc, i) => acc + i.subtotal, 0));
+        const paidOrder: Order = {
+          ...curr,
+          status: 'PAID',
+          items: [...items],
+          total,
+          paymentMethod
+        };
 
         set({
-          orders: orders.map((o) =>
-            o.id === activeModalOrderId
-              ? { ...o, status: 'PAID', items: [...items], total, paymentMethod }
-              : o
-          ),
+          orders: orders.map((o) => (o.id === activeModalOrderId ? paidOrder : o)),
           isModalEditing: false,
           paymentModalOrderId: null
         });
-        const order = orders.find((o) => o.id === activeModalOrderId);
-        get().addToast(`Pedido ${order?.code || ''} marcado como pago via ${paymentMethod}!`, 'paid');
+        get().addToast(`Pedido ${curr.code} marcado como pago via ${paymentMethod}!`, 'paid');
+
+        const webhookUrl = get().sheetWebhookUrl;
+        if (webhookUrl) {
+          sendOrderToGoogleSheet(paidOrder, webhookUrl);
+        }
       }
     }),
     {
@@ -577,7 +595,8 @@ export const useStore = create<AppStore>()(
         orders: state.orders,
         nextOrderSequence: state.nextOrderSequence,
         currentPricePerKg: state.currentPricePerKg,
-        products: state.products
+        products: state.products,
+        sheetWebhookUrl: state.sheetWebhookUrl
       }),
       onRehydrateStorage: () => (state) => {
         if (state && state.products) {

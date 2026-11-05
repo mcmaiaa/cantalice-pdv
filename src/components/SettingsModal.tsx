@@ -37,6 +37,8 @@ export const SettingsModal: React.FC = () => {
 
   const currentPricePerKg = useStore((state) => state.currentPricePerKg);
   const setPricePerKg = useStore((state) => state.setPricePerKg);
+  const sheetWebhookUrl = useStore((state) => state.sheetWebhookUrl);
+  const setSheetWebhookUrl = useStore((state) => state.setSheetWebhookUrl);
   const products = useStore((state) => state.products);
   const addProduct = useStore((state) => state.addProduct);
   const updateProduct = useStore((state) => state.updateProduct);
@@ -48,16 +50,18 @@ export const SettingsModal: React.FC = () => {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  // Estado de Edição do Preço do Quilo
+  // Estado de Edição do Preço do Quilo e Planilha
   const [editingKgPrice, setEditingKgPrice] = useState<string>(() =>
     currentPricePerKg.toFixed(2).replace('.', ',')
   );
+  const [editingWebhookUrl, setEditingWebhookUrl] = useState<string>(sheetWebhookUrl);
 
   useEffect(() => {
     if (isSettingsOpen) {
       setEditingKgPrice(currentPricePerKg.toFixed(2).replace('.', ','));
+      setEditingWebhookUrl(sheetWebhookUrl);
     }
-  }, [isSettingsOpen, currentPricePerKg]);
+  }, [isSettingsOpen, currentPricePerKg, sheetWebhookUrl]);
 
   // Estado de Adição/Edição de Produto
   const [isEditingProduct, setIsEditingProduct] = useState(false);
@@ -95,6 +99,11 @@ export const SettingsModal: React.FC = () => {
       return;
     }
     setPricePerKg(parsed);
+  };
+
+  const handleSaveWebhookUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSheetWebhookUrl(editingWebhookUrl);
   };
 
   const handleStartAddProduct = () => {
@@ -311,6 +320,47 @@ export const SettingsModal: React.FC = () => {
                   </button>
                 </form>
               </div>
+            </section>
+
+            {/* SEÇÃO 1.5: INTEGRAÇÃO COM PLANILHA GOOGLE SHEETS */}
+            <section className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center text-lg shrink-0">
+                    <i className="fa-solid fa-table"></i>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-emerald-950 uppercase tracking-tight">
+                      Planilha Google Sheets (Envio Automático)
+                    </h3>
+                    <p className="text-xs text-gray-500">
+                      Cole a URL do App da Web (Google Apps Script) para enviar cada venda paga automaticamente.
+                    </p>
+                  </div>
+                </div>
+                {sheetWebhookUrl && (
+                  <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider shrink-0">
+                    Conectada
+                  </span>
+                )}
+              </div>
+
+              <form onSubmit={handleSaveWebhookUrl} className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="url"
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  value={editingWebhookUrl}
+                  onChange={(e) => setEditingWebhookUrl(e.target.value)}
+                  className="flex-1 bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-mono text-gray-800 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                />
+                <button
+                  type="submit"
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <i className="fa-solid fa-cloud-arrow-up"></i>
+                  <span>Salvar Planilha</span>
+                </button>
+              </form>
             </section>
 
             {/* SEÇÃO 2: FORMULÁRIO DE ADIÇÃO / EDIÇÃO DE PRODUTO */}
