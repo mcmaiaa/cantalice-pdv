@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore } from '../store';
 import { formatBRL } from '../utils/formatters';
-import { FixedProduct } from '../types';
+import { FixedProduct, NewProductPayload } from '../types';
 
 const ADMIN_PIN = '0805';
 
@@ -49,11 +49,20 @@ export const SettingsModal: React.FC = () => {
   const [pinError, setPinError] = useState(false);
 
   // Estado de Edição do Preço do Quilo
-  const [editingKgPrice, setEditingKgPrice] = useState(currentPricePerKg);
+  const [editingKgPrice, setEditingKgPrice] = useState<string>(() =>
+    currentPricePerKg.toFixed(2).replace('.', ',')
+  );
+
+  useEffect(() => {
+    if (isSettingsOpen) {
+      setEditingKgPrice(currentPricePerKg.toFixed(2).replace('.', ','));
+    }
+  }, [isSettingsOpen, currentPricePerKg]);
 
   // Estado de Adição/Edição de Produto
   const [isEditingProduct, setIsEditingProduct] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [productPriceInput, setProductPriceInput] = useState('15,00');
   const [productForm, setProductForm] = useState({
     name: '',
     description: '',
@@ -69,7 +78,7 @@ export const SettingsModal: React.FC = () => {
     if (pinInput === ADMIN_PIN) {
       setPinInput('');
       setPinError(false);
-      setEditingKgPrice(currentPricePerKg);
+      setEditingKgPrice(currentPricePerKg.toFixed(2).replace('.', ','));
       unlockSettings();
     } else {
       setPinError(true);
@@ -79,11 +88,13 @@ export const SettingsModal: React.FC = () => {
 
   const handleSaveKgPrice = (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingKgPrice <= 0) {
-      addToast('Informe um preço por quilo válido.', 'warning');
+    const normalized = editingKgPrice.replace(',', '.').trim();
+    const parsed = parseFloat(normalized);
+    if (isNaN(parsed) || parsed <= 0) {
+      addToast('Informe um preço por quilo válido (ex: 49,99).', 'warning');
       return;
     }
-    setPricePerKg(editingKgPrice);
+    setPricePerKg(parsed);
   };
 
   const handleStartAddProduct = () => {
@@ -96,6 +107,7 @@ export const SettingsModal: React.FC = () => {
       icon: 'fa-bowl-food',
       colorClass: 'bg-purple-100 text-purple-800'
     });
+    setProductPriceInput('15,00');
     setIsEditingProduct(true);
   };
 
@@ -109,6 +121,7 @@ export const SettingsModal: React.FC = () => {
       icon: prod.icon,
       colorClass: prod.colorClass
     });
+    setProductPriceInput(prod.price.toFixed(2).replace('.', ','));
     setIsEditingProduct(true);
   };
 
@@ -118,15 +131,22 @@ export const SettingsModal: React.FC = () => {
       addToast('Informe o nome do produto.', 'warning');
       return;
     }
-    if (productForm.price <= 0) {
+
+    const parsedPrice = parseFloat(productPriceInput.replace(',', '.').trim());
+    if (isNaN(parsedPrice) || parsedPrice <= 0) {
       addToast('Informe um preço válido.', 'warning');
       return;
     }
 
+    const payload: NewProductPayload = {
+      ...productForm,
+      price: parsedPrice
+    };
+
     if (editingProductId) {
-      updateProduct(editingProductId, productForm);
+      updateProduct(editingProductId, payload);
     } else {
-      addProduct(productForm);
+      addProduct(payload);
     }
 
     setIsEditingProduct(false);
@@ -272,11 +292,11 @@ export const SettingsModal: React.FC = () => {
                   <div className="flex items-center bg-white border border-gray-300 rounded-xl px-3 py-2 shadow-sm focus-within:border-acai-600 focus-within:ring-2 focus-within:ring-acai-100">
                     <span className="text-xs font-bold text-gray-400 mr-1.5">R$</span>
                     <input
-                      type="number"
-                      step="0.50"
-                      min="1"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0,00"
                       value={editingKgPrice}
-                      onChange={(e) => setEditingKgPrice(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => setEditingKgPrice(e.target.value)}
                       className="w-24 font-mono font-extrabold text-base text-acai-900 focus:outline-none"
                     />
                     <span className="text-xs font-bold text-gray-400 ml-1">/kg</span>
@@ -329,17 +349,18 @@ export const SettingsModal: React.FC = () => {
                     <label className="block text-xs font-bold text-gray-700 mb-1">
                       Preço de Venda (R$) *
                     </label>
-                    <input
-                      type="number"
-                      step="0.50"
-                      min="0.50"
-                      required
-                      value={productForm.price}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, price: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-sm font-mono font-bold focus:outline-none focus:border-acai-600"
-                    />
+                    <div className="flex items-center bg-white border border-gray-300 rounded-xl px-3 py-2 text-sm font-mono font-bold focus-within:border-acai-600 focus-within:ring-2 focus-within:ring-acai-100">
+                      <span className="text-xs font-bold text-gray-400 mr-1.5">R$</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="0,00"
+                        required
+                        value={productPriceInput}
+                        onChange={(e) => setProductPriceInput(e.target.value)}
+                        className="w-full font-mono font-bold text-sm text-gray-900 focus:outline-none"
+                      />
+                    </div>
                   </div>
 
                   <div>
