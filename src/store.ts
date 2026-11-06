@@ -131,7 +131,13 @@ export const useStore = create<AppStore>()(
   persist(
     (set, get) => ({
       activeView: 'ORDERS_BOARD',
-      setActiveView: (view) => set({ activeView: view }),
+      setActiveView: (view) =>
+        set((state) => ({
+          activeView: view,
+          ...(view === 'NEW_ORDER' && !state.isPhysicalScaleActive
+            ? { simulatedWeightGrams: 0 }
+            : {})
+        })),
       // Notificações e Confirmações
       toasts: [],
       addToast: (message, type = 'success') => {

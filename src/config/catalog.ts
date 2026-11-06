@@ -1,7 +1,7 @@
 import { FixedProduct } from '../types';
 
 export const DEFAULT_PRICE_PER_KG = 60.00;
-export const DEFAULT_WEIGHT_GRAMS = 350;
+export const DEFAULT_WEIGHT_GRAMS = 0;
 
 export const FIXED_PRODUCTS_CATALOG: FixedProduct[] = [
   {
