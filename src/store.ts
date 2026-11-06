@@ -357,7 +357,10 @@ export const useStore = create<AppStore>()(
           pricePerKg: currentPricePerKg,
           subtotal
         };
-        set((state) => ({ currentComandaItems: [...state.currentComandaItems, item] }));
+        set((state) => ({
+          currentComandaItems: [...state.currentComandaItems, item],
+          ...(state.isPhysicalScaleActive ? {} : { simulatedWeightGrams: 0 })
+        }));
         get().addToast(`Self-service (${item.weightGrams}g) adicionado à comanda!`);
       },
       addFixedProductToComanda: (productId) => {
