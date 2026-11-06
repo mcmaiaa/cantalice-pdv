@@ -24,7 +24,11 @@ import {
   FIXED_PRODUCTS_CATALOG
 } from './config/catalog';
 import { scaleSerialService } from './services/scaleSerialService';
-import { sendOrderToGoogleSheet, syncCatalogToGoogleSheet } from './services/sheetsService';
+import {
+  removeOrderFromGoogleSheet,
+  sendOrderToGoogleSheet,
+  syncCatalogToGoogleSheet
+} from './services/sheetsService';
 
 export interface ConfirmModalConfig {
   title: string;
@@ -220,6 +224,11 @@ export const useStore = create<AppStore>()(
           )
         }));
         get().addToast(`Pagamento do Pedido ${order.code} revertido para Pendente!`, 'warning');
+
+        const webhookUrl = get().sheetWebhookUrl;
+        if (webhookUrl) {
+          removeOrderFromGoogleSheet(order.code, webhookUrl);
+        }
       },
 
       currentComandaItems: [],

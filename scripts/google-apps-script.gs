@@ -33,6 +33,7 @@ const PRODUTOS_HEADERS = [
 /**
  * Recebe requisições POST enviadas pelo PDV (sheetsService.ts)
  * - Se receber `payload.catalog`: sincroniza a aba "Produtos" com o cardápio e preço do quilo atuais
+ * - Se receber `payload.removeOrderId`: apaga as linhas daquele pedido na aba "Vendas" (reversão de pagamento)
  * - Se receber `payload.rows`: registra os itens vendidos na aba "Vendas"
  * @param {GoogleAppsScript.Events.DoPost} e
  */
@@ -49,16 +50,30 @@ function doPost(e) {
       });
     }
 
-    // 2. Registro de Vendas (aba "Vendas")
     const sheet = getOrCreateVendasSheet();
+
+    // 2. Reversão de Pagamento: remove o pedido da aba "Vendas"
+    if (payload.removeOrderId) {
+      const removed = removeOrderFromVendasSheet(sheet, payload.removeOrderId);
+      return createJsonResponse({
+        status: 'success',
+        removedRows: removed
+      });
+    }
+
+    // 3. Registro de Vendas (aba "Vendas")
     const rows = payload.rows || [];
 
     if (rows.length === 0) {
       return createJsonResponse({ status: 'empty', message: 'Nenhuma linha recebida.' });
     }
 
-    // Procura a primeira linha com a Coluna A (ID Venda) vazia a partir da linha 2,
-    // preenchendo dentro da área já estilizada da planilha
+    // Garante que não existam linhas antigas do mesmo pedido antes de inserir
+    if (rows[0] && rows[0].idVenda) {
+      removeOrderFromVendasSheet(sheet, rows[0].idVenda);
+    }
+
+    // Procura a primeira linha com a Coluna A (ID Venda) vazia a partir da linha 2
     const startRow = getNextAvailableRow(sheet);
 
     const values = rows.map(function (r) {
@@ -94,6 +109,43 @@ function doPost(e) {
       message: error.toString()
     });
   }
+}
+
+/**
+ * Remove todas as linhas de um pedido (pelo ID Venda na Coluna A) e reorganiza as linhas restantes sem buracos
+ */
+function removeOrderFromVendasSheet(sheet, orderId) {
+  const maxRow = Math.max(sheet.getLastRow(), 1);
+  if (maxRow <= 1) return 0;
+
+  const targetId = String(orderId).trim();
+  const dataRange = sheet.getRange(2, 1, maxRow - 1, HEADERS.length);
+  const allValues = dataRange.getValues();
+
+  const keptRows = [];
+  var removedCount = 0;
+
+  for (var i = 0; i < allValues.length; i++) {
+    var rowId = String(allValues[i][0]).trim();
+    if (rowId === '') continue;
+    if (rowId === targetId) {
+      removedCount++;
+    } else {
+      keptRows.push(allValues[i]);
+    }
+  }
+
+  if (removedCount > 0) {
+    dataRange.clearContent();
+    if (keptRows.length > 0) {
+      const writeRange = sheet.getRange(2, 1, keptRows.length, HEADERS.length);
+      writeRange.clearDataValidations();
+      writeRange.setValues(keptRows);
+      formatDataRows(sheet, 2, keptRows.length);
+    }
+  }
+
+  return removedCount;
 }
 
 /**

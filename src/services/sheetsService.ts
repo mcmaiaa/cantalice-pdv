@@ -68,6 +68,30 @@ export async function sendOrderToGoogleSheet(order: Order, webhookUrl: string): 
 }
 
 /**
+ * Remove as linhas de um pedido da aba "Vendas" quando o pagamento é revertido
+ */
+export async function removeOrderFromGoogleSheet(
+  orderCode: string,
+  webhookUrl: string
+): Promise<boolean> {
+  const cleanUrl = webhookUrl.trim();
+  if (!cleanUrl || !orderCode) return false;
+
+  try {
+    await fetch(cleanUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ removeOrderId: orderCode })
+    });
+    return true;
+  } catch (error) {
+    console.error('Erro ao remover venda do Google Sheets:', error);
+    return false;
+  }
+}
+
+/**
  * Sincroniza o preço do quilo e todos os produtos do cardápio com a aba "Produtos" da planilha
  */
 export async function syncCatalogToGoogleSheet(
