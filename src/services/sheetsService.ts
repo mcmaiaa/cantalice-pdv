@@ -78,9 +78,10 @@ export async function syncCatalogToGoogleSheet(
   const cleanUrl = webhookUrl.trim();
   if (!cleanUrl) return false;
 
+  const { date, time } = getCurrentBRDateTime();
   const catalog = {
     pricePerKg: roundCurrency(pricePerKg),
-    updatedAt: getCurrentBRDateTime(),
+    updatedAt: `${date} ${time}`,
     products: products.map((p) => ({
       id: p.id,
       name: p.name,

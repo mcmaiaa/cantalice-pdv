@@ -3,17 +3,6 @@
  * AÇAÍTERIA CANTALICE — INTEGRAÇÃO PDV <-> GOOGLE PLANILHAS
  * Arquivo: scripts/google-apps-script.gs
  * ============================================================================
- *
- * INSTRUÇÕES DE USO:
- * 1. Abra sua planilha do Google Sheets.
- * 2. No menu superior, clique em "Extensões" > "Apps Script".
- * 3. Apague qualquer código existente, cole todo o conteúdo deste arquivo e salve (Ctrl+S).
- * 4. (Opcional) Execute a função `setupVendasSheet` uma vez pelo botão "Executar" para
- *    criar/formatar automaticamente a aba "Vendas" com cabeçalho estilizado.
- * 5. Clique em "Implantar" > "Nova implantação" > Tipo: "App da Web".
- *    - Executar como: "Eu" (seu e-mail)
- *    - Quem pode acessar: "Qualquer pessoa"
- * 6. Copie a URL gerada (terminada em /exec) e cole no botão ⚙️ do PDV.
  */
 
 const SHEET_NAME = 'Vendas';
@@ -68,7 +57,9 @@ function doPost(e) {
       return createJsonResponse({ status: 'empty', message: 'Nenhuma linha recebida.' });
     }
 
-    const startRow = sheet.getLastRow() + 1;
+    // Encontra a primeira linha vazia na Coluna A (ID Venda),
+    // evitando pular linhas que já tenham apenas fórmulas pré-configuradas
+    const startRow = getNextAvailableRow(sheet);
 
     const values = rows.map(function (r) {
       return [
@@ -86,6 +77,8 @@ function doPost(e) {
     });
 
     const targetRange = sheet.getRange(startRow, 1, values.length, HEADERS.length);
+    // Remove qualquer validação de dados (dropdown) que rejeitaria o texto do produto/pagamento
+    targetRange.clearDataValidations();
     targetRange.setValues(values);
 
     // Formatação numérica e visual das linhas inseridas
@@ -93,7 +86,8 @@ function doPost(e) {
 
     return createJsonResponse({
       status: 'success',
-      insertedRows: values.length
+      insertedRows: values.length,
+      startRow: startRow
     });
   } catch (error) {
     return createJsonResponse({
@@ -101,6 +95,22 @@ function doPost(e) {
       message: error.toString()
     });
   }
+}
+
+/**
+ * Retorna a primeira linha disponível verificando a Coluna A (ID Venda) a partir da linha 2
+ */
+function getNextAvailableRow(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return 2;
+
+  const colA = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (var i = 0; i < colA.length; i++) {
+    if (String(colA[i][0]).trim() === '') {
+      return i + 2;
+    }
+  }
+  return lastRow + 1;
 }
 
 /**
@@ -115,9 +125,11 @@ function syncProdutosSheet(catalog) {
   }
 
   sheet.clearContents();
+  sheet.clearConditionalFormatRules();
 
   // Cabeçalho estilizado
   const headerRange = sheet.getRange(1, 1, 1, PRODUTOS_HEADERS.length);
+  headerRange.clearDataValidations();
   headerRange.setValues([PRODUTOS_HEADERS]);
   headerRange
     .setBackground('#3b0764')
@@ -135,11 +147,16 @@ function syncProdutosSheet(catalog) {
     sheet.setColumnWidth(i + 1, w);
   });
 
-  const updatedAt = catalog.updatedAt || '';
+  const rawDate = catalog.updatedAt;
+  const updatedAt =
+    typeof rawDate === 'object' && rawDate !== null
+      ? (rawDate.date || '') + ' ' + (rawDate.time || '')
+      : String(rawDate || '');
+
   const rows = [
     [
-      'SELF-KG',
-      'Self-service de açaí (Quilo)',
+      'PROD-001',
+      'Self-service de açaí',
       'Por Peso (kg)',
       'Valor configurado para a balança de atendimento',
       Number(catalog.pricePerKg || 0),
@@ -160,6 +177,7 @@ function syncProdutosSheet(catalog) {
   });
 
   const dataRange = sheet.getRange(2, 1, rows.length, PRODUTOS_HEADERS.length);
+  dataRange.clearDataValidations();
   dataRange.setValues(rows);
   dataRange.setFontFamily('Inter, Arial, sans-serif').setVerticalAlignment('middle');
 
