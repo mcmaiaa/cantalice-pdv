@@ -219,6 +219,12 @@ export const ScaleSimulator: React.FC = () => {
                 const val = e.target.value === '' ? 0 : Number(e.target.value);
                 setSimulatedWeight(val);
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addSelfServiceToComanda();
+                }
+              }}
               style={{ color: '#09090b', backgroundColor: '#ffffff' }}
               className="w-full bg-white text-gray-950 placeholder:text-gray-400 font-mono font-extrabold text-3xl py-3 pl-4 pr-12 rounded-xl border-2 border-amber-400/80 focus:outline-none focus:ring-4 focus:ring-amber-300 focus:border-amber-500 shadow-inner"
             />
