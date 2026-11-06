@@ -24,7 +24,7 @@ import {
   FIXED_PRODUCTS_CATALOG
 } from './config/catalog';
 import { scaleSerialService } from './services/scaleSerialService';
-import { sendOrderToGoogleSheet } from './services/sheetsService';
+import { sendOrderToGoogleSheet, syncCatalogToGoogleSheet } from './services/sheetsService';
 
 export interface ConfirmModalConfig {
   title: string;
@@ -150,8 +150,12 @@ export const useStore = create<AppStore>()(
       closeSettings: () => set({ isSettingsOpen: false }),
       sheetWebhookUrl: '',
       setSheetWebhookUrl: (url) => {
-        set({ sheetWebhookUrl: url.trim() });
+        const cleanUrl = url.trim();
+        set({ sheetWebhookUrl: cleanUrl });
         get().addToast('URL da planilha salva com sucesso!', 'success');
+        if (cleanUrl) {
+          syncCatalogToGoogleSheet(get().currentPricePerKg, get().products, cleanUrl);
+        }
       },
 
       // Catálogo de Produtos
@@ -161,20 +165,28 @@ export const useStore = create<AppStore>()(
           ...payload,
           id: 'prod-' + Date.now().toString(36)
         };
-        set((state) => ({ products: [...state.products, newProduct] }));
+        const updatedProducts = [...get().products, newProduct];
+        set({ products: updatedProducts });
         get().addToast(`Produto "${newProduct.name}" adicionado com sucesso!`, 'success');
+        if (get().sheetWebhookUrl) {
+          syncCatalogToGoogleSheet(get().currentPricePerKg, updatedProducts, get().sheetWebhookUrl);
+        }
       },
       updateProduct: (id, updates) => {
-        set((state) => ({
-          products: state.products.map((p) => (p.id === id ? { ...p, ...updates } : p))
-        }));
+        const updatedProducts = get().products.map((p) => (p.id === id ? { ...p, ...updates } : p));
+        set({ products: updatedProducts });
         get().addToast('Produto atualizado com sucesso!', 'success');
+        if (get().sheetWebhookUrl) {
+          syncCatalogToGoogleSheet(get().currentPricePerKg, updatedProducts, get().sheetWebhookUrl);
+        }
       },
       deleteProduct: (id) => {
-        set((state) => ({
-          products: state.products.filter((p) => p.id !== id)
-        }));
+        const updatedProducts = get().products.filter((p) => p.id !== id);
+        set({ products: updatedProducts });
         get().addToast('Produto removido do cardápio!', 'warning');
+        if (get().sheetWebhookUrl) {
+          syncCatalogToGoogleSheet(get().currentPricePerKg, updatedProducts, get().sheetWebhookUrl);
+        }
       },
 
       orders: [],
@@ -282,6 +294,9 @@ export const useStore = create<AppStore>()(
         const parsed = Math.max(0, roundCurrency(val));
         set({ currentPricePerKg: parsed });
         get().addToast(`Preço do quilo atualizado para R$ ${parsed.toFixed(2).replace('.', ',')}/kg`, 'success');
+        if (get().sheetWebhookUrl) {
+          syncCatalogToGoogleSheet(parsed, get().products, get().sheetWebhookUrl);
+        }
       },
       addSelfServiceToComanda: () => {
         const { simulatedWeightGrams, currentPricePerKg, isPhysicalScaleActive, isWeightStable } = get();

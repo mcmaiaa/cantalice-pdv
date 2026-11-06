@@ -1,6 +1,6 @@
-import { Order } from '../types';
+import { FixedProduct, Order } from '../types';
 import { getPaymentMethodByName } from '../config/paymentMethods';
-import { roundCurrency } from '../utils/formatters';
+import { getCurrentBRDateTime, roundCurrency } from '../utils/formatters';
 
 export interface SheetSaleRow {
   idVenda: string;
@@ -63,6 +63,43 @@ export async function sendOrderToGoogleSheet(order: Order, webhookUrl: string): 
     return true;
   } catch (error) {
     console.error('Erro ao enviar venda para o Google Sheets:', error);
+    return false;
+  }
+}
+
+/**
+ * Sincroniza o preço do quilo e todos os produtos do cardápio com a aba "Produtos" da planilha
+ */
+export async function syncCatalogToGoogleSheet(
+  pricePerKg: number,
+  products: FixedProduct[],
+  webhookUrl: string
+): Promise<boolean> {
+  const cleanUrl = webhookUrl.trim();
+  if (!cleanUrl) return false;
+
+  const catalog = {
+    pricePerKg: roundCurrency(pricePerKg),
+    updatedAt: getCurrentBRDateTime(),
+    products: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      badge: p.badge,
+      description: p.description,
+      price: roundCurrency(p.price)
+    }))
+  };
+
+  try {
+    await fetch(cleanUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ catalog })
+    });
+    return true;
+  } catch (error) {
+    console.error('Erro ao sincronizar cardápio com o Google Sheets:', error);
     return false;
   }
 }

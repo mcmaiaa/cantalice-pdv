@@ -17,6 +17,7 @@
  */
 
 const SHEET_NAME = 'Vendas';
+const PRODUTOS_SHEET_NAME = 'Produtos';
 
 const HEADERS = [
   'ID Venda',
@@ -31,14 +32,36 @@ const HEADERS = [
   'Valor Líquido (R$)'
 ];
 
+const PRODUTOS_HEADERS = [
+  'Código',
+  'Produto',
+  'Categoria',
+  'Descrição',
+  'Preço Atual (R$)',
+  'Última Atualização'
+];
+
 /**
- * Recebe requisições POST enviadas pelo PDV (sheetsService.js)
+ * Recebe requisições POST enviadas pelo PDV (sheetsService.ts)
+ * - Se receber `payload.catalog`: sincroniza a aba "Produtos" com o cardápio e preço do quilo atuais
+ * - Se receber `payload.rows`: registra os itens vendidos na aba "Vendas"
  * @param {GoogleAppsScript.Events.DoPost} e
  */
 function doPost(e) {
   try {
-    const sheet = getOrCreateVendasSheet();
     const payload = JSON.parse(e.postData.contents);
+
+    // 1. Sincronização de Preços e Cardápio (aba "Produtos")
+    if (payload.catalog) {
+      const totalProdutos = syncProdutosSheet(payload.catalog);
+      return createJsonResponse({
+        status: 'success',
+        syncedProducts: totalProdutos
+      });
+    }
+
+    // 2. Registro de Vendas (aba "Vendas")
+    const sheet = getOrCreateVendasSheet();
     const rows = payload.rows || [];
 
     if (rows.length === 0) {
@@ -78,6 +101,74 @@ function doPost(e) {
       message: error.toString()
     });
   }
+}
+
+/**
+ * Cria ou atualiza a aba "Produtos" mantendo os preços sincronizados com o PDV
+ */
+function syncProdutosSheet(catalog) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(PRODUTOS_SHEET_NAME);
+
+  if (!sheet) {
+    sheet = ss.insertSheet(PRODUTOS_SHEET_NAME);
+  }
+
+  sheet.clearContents();
+
+  // Cabeçalho estilizado
+  const headerRange = sheet.getRange(1, 1, 1, PRODUTOS_HEADERS.length);
+  headerRange.setValues([PRODUTOS_HEADERS]);
+  headerRange
+    .setBackground('#3b0764')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold')
+    .setFontFamily('Inter, Arial, sans-serif')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+
+  sheet.setRowHeight(1, 34);
+  sheet.setFrozenRows(1);
+
+  const widths = [110, 230, 140, 280, 150, 160];
+  widths.forEach(function (w, i) {
+    sheet.setColumnWidth(i + 1, w);
+  });
+
+  const updatedAt = catalog.updatedAt || '';
+  const rows = [
+    [
+      'SELF-KG',
+      'Self-service de açaí (Quilo)',
+      'Por Peso (kg)',
+      'Valor configurado para a balança de atendimento',
+      Number(catalog.pricePerKg || 0),
+      updatedAt
+    ]
+  ];
+
+  const products = catalog.products || [];
+  products.forEach(function (p) {
+    rows.push([
+      p.id,
+      p.name,
+      p.badge || 'Unidade',
+      p.description || '',
+      Number(p.price || 0),
+      updatedAt
+    ]);
+  });
+
+  const dataRange = sheet.getRange(2, 1, rows.length, PRODUTOS_HEADERS.length);
+  dataRange.setValues(rows);
+  dataRange.setFontFamily('Inter, Arial, sans-serif').setVerticalAlignment('middle');
+
+  sheet.getRange(2, 1, rows.length, 1).setHorizontalAlignment('center');
+  sheet.getRange(2, 3, rows.length, 1).setHorizontalAlignment('center');
+  sheet.getRange(2, 5, rows.length, 1).setNumberFormat('R$ #,##0.00');
+  sheet.getRange(2, 6, rows.length, 1).setHorizontalAlignment('center');
+
+  return rows.length;
 }
 
 /**
