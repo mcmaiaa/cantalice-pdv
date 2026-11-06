@@ -19,6 +19,10 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, [purgeExpiredPaidOrders]);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeView]);
+
   return (
     <div className="min-h-screen flex flex-col selection:bg-acai-600 selection:text-white">
       {/* Cabeçalho Fixo Unificado */}
