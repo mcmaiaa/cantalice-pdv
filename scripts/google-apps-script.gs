@@ -57,8 +57,8 @@ function doPost(e) {
       return createJsonResponse({ status: 'empty', message: 'Nenhuma linha recebida.' });
     }
 
-    // Encontra a primeira linha vazia na Coluna A (ID Venda),
-    // evitando pular linhas que já tenham apenas fórmulas pré-configuradas
+    // Procura a primeira linha com a Coluna A (ID Venda) vazia a partir da linha 2,
+    // preenchendo dentro da área já estilizada da planilha
     const startRow = getNextAvailableRow(sheet);
 
     const values = rows.map(function (r) {
@@ -77,11 +77,10 @@ function doPost(e) {
     });
 
     const targetRange = sheet.getRange(startRow, 1, values.length, HEADERS.length);
-    // Remove qualquer validação de dados (dropdown) que rejeitaria o texto do produto/pagamento
     targetRange.clearDataValidations();
     targetRange.setValues(values);
 
-    // Formatação numérica e visual das linhas inseridas
+    // Aplica formatação numérica e mantém o zebrado/bordas da planilha
     formatDataRows(sheet, startRow, values.length);
 
     return createJsonResponse({
@@ -98,23 +97,21 @@ function doPost(e) {
 }
 
 /**
- * Retorna a primeira linha disponível verificando a Coluna A (ID Venda) a partir da linha 2
+ * Retorna a primeira linha onde a Coluna A (ID Venda) está vazia (a partir da linha 2)
  */
 function getNextAvailableRow(sheet) {
-  const lastRow = sheet.getLastRow();
-  if (lastRow <= 1) return 2;
-
-  const colA = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const maxCheck = Math.max(sheet.getLastRow(), 100);
+  const colA = sheet.getRange(2, 1, maxCheck, 1).getValues();
   for (var i = 0; i < colA.length; i++) {
     if (String(colA[i][0]).trim() === '') {
       return i + 2;
     }
   }
-  return lastRow + 1;
+  return maxCheck + 2;
 }
 
 /**
- * Cria ou atualiza a aba "Produtos" mantendo os preços sincronizados com o PDV
+ * Cria ou atualiza a aba "Produtos" mantendo os preços e o design zebrado sincronizados
  */
 function syncProdutosSheet(catalog) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -125,9 +122,7 @@ function syncProdutosSheet(catalog) {
   }
 
   sheet.clearContents();
-  sheet.clearConditionalFormatRules();
 
-  // Cabeçalho estilizado
   const headerRange = sheet.getRange(1, 1, 1, PRODUTOS_HEADERS.length);
   headerRange.clearDataValidations();
   headerRange.setValues([PRODUTOS_HEADERS]);
@@ -135,11 +130,12 @@ function syncProdutosSheet(catalog) {
     .setBackground('#3b0764')
     .setFontColor('#ffffff')
     .setFontWeight('bold')
+    .setFontSize(10)
     .setFontFamily('Inter, Arial, sans-serif')
     .setHorizontalAlignment('center')
     .setVerticalAlignment('middle');
 
-  sheet.setRowHeight(1, 34);
+  sheet.setRowHeight(1, 38);
   sheet.setFrozenRows(1);
 
   const widths = [110, 230, 140, 280, 150, 160];
@@ -179,7 +175,20 @@ function syncProdutosSheet(catalog) {
   const dataRange = sheet.getRange(2, 1, rows.length, PRODUTOS_HEADERS.length);
   dataRange.clearDataValidations();
   dataRange.setValues(rows);
-  dataRange.setFontFamily('Inter, Arial, sans-serif').setVerticalAlignment('middle');
+  dataRange
+    .setFontFamily('Inter, Arial, sans-serif')
+    .setFontSize(10)
+    .setFontColor('#1f2937')
+    .setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, true, true, '#e5e7eb', SpreadsheetApp.BorderStyle.SOLID);
+
+  for (var i = 0; i < rows.length; i++) {
+    var rowNum = i + 2;
+    sheet.setRowHeight(rowNum, 30);
+    sheet
+      .getRange(rowNum, 1, 1, PRODUTOS_HEADERS.length)
+      .setBackground(rowNum % 2 === 0 ? '#faf5ff' : '#ffffff');
+  }
 
   sheet.getRange(2, 1, rows.length, 1).setHorizontalAlignment('center');
   sheet.getRange(2, 3, rows.length, 1).setHorizontalAlignment('center');
@@ -221,17 +230,17 @@ function setupVendasSheet() {
   const headerRange = sheet.getRange(1, 1, 1, HEADERS.length);
   headerRange.setValues([HEADERS]);
   headerRange
-    .setBackground('#3b0764') // acai-900
+    .setBackground('#3b0764')
     .setFontColor('#ffffff')
     .setFontWeight('bold')
+    .setFontSize(10)
     .setFontFamily('Inter, Arial, sans-serif')
     .setHorizontalAlignment('center')
     .setVerticalAlignment('middle');
 
-  sheet.setRowHeight(1, 34);
+  sheet.setRowHeight(1, 38);
   sheet.setFrozenRows(1);
 
-  // Larguras ideais para leitura
   const widths = [90, 110, 230, 110, 150, 140, 180, 95, 130, 145];
   widths.forEach(function (w, i) {
     sheet.setColumnWidth(i + 1, w);
@@ -239,11 +248,24 @@ function setupVendasSheet() {
 }
 
 /**
- * Aplica formatação de moeda, porcentagem, peso/quantidade e alinhamento nas linhas inseridas
+ * Aplica formatação de moeda, porcentagem, peso/quantidade, zebrado e bordas nas linhas inseridas
  */
 function formatDataRows(sheet, startRow, numRows) {
   const fullRange = sheet.getRange(startRow, 1, numRows, HEADERS.length);
-  fullRange.setFontFamily('Inter, Arial, sans-serif').setVerticalAlignment('middle');
+  fullRange
+    .setFontFamily('Inter, Arial, sans-serif')
+    .setFontSize(10)
+    .setFontColor('#1f2937')
+    .setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, true, true, '#e5e7eb', SpreadsheetApp.BorderStyle.SOLID);
+
+  for (var i = 0; i < numRows; i++) {
+    var r = startRow + i;
+    sheet.setRowHeight(r, 30);
+    sheet
+      .getRange(r, 1, 1, HEADERS.length)
+      .setBackground(r % 2 === 0 ? '#faf5ff' : '#ffffff');
+  }
 
   // Coluna 1 (ID Venda) e Coluna 2 (Data): centralizadas
   sheet.getRange(startRow, 1, numRows, 2).setHorizontalAlignment('center');
