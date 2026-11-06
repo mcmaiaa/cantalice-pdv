@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useStore } from './store';
 import { Header } from './components/Header';
 import { OrdersBoardView } from './views/OrdersBoardView';
@@ -11,6 +11,13 @@ import { ConfirmModal } from './components/ConfirmModal';
 export const App: React.FC = () => {
   const activeView = useStore((state) => state.activeView);
   const toasts = useStore((state) => state.toasts);
+  const purgeExpiredPaidOrders = useStore((state) => state.purgeExpiredPaidOrders);
+
+  useEffect(() => {
+    purgeExpiredPaidOrders();
+    const interval = setInterval(purgeExpiredPaidOrders, 30_000);
+    return () => clearInterval(interval);
+  }, [purgeExpiredPaidOrders]);
 
   return (
     <div className="min-h-screen flex flex-col selection:bg-acai-600 selection:text-white">

@@ -33,6 +33,7 @@ export interface Order {
   items: OrderItem[];
   total: number;
   paymentMethod?: string;
+  paidAt?: number;
 }
 
 export type OrderFilter = 'ALL' | 'PENDING' | 'PAID';

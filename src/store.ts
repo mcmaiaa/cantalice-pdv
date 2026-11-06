@@ -76,6 +76,7 @@ interface AppStore {
   setFilter: (filter: OrderFilter) => void;
   markOrderAsPaid: (orderId: number, paymentMethod?: string) => void;
   revertOrderPayment: (orderId: number) => void;
+  purgeExpiredPaidOrders: () => void;
   paymentModalOrderId: number | null;
   openPaymentModal: (orderId: number) => void;
   closePaymentModal: () => void;
@@ -203,7 +204,12 @@ export const useStore = create<AppStore>()(
       markOrderAsPaid: (orderId, paymentMethod = 'Pix') => {
         const order = get().orders.find((o) => o.id === orderId);
         if (!order) return;
-        const paidOrder: Order = { ...order, status: 'PAID', paymentMethod };
+        const paidOrder: Order = {
+          ...order,
+          status: 'PAID',
+          paymentMethod,
+          paidAt: Date.now()
+        };
         set((state) => ({
           orders: state.orders.map((o) => (o.id === orderId ? paidOrder : o)),
           paymentModalOrderId: null
@@ -220,7 +226,9 @@ export const useStore = create<AppStore>()(
         if (!order) return;
         set((state) => ({
           orders: state.orders.map((o) =>
-            o.id === orderId ? { ...o, status: 'PENDING', paymentMethod: undefined } : o
+            o.id === orderId
+              ? { ...o, status: 'PENDING', paymentMethod: undefined, paidAt: undefined }
+              : o
           )
         }));
         get().addToast(`Pagamento do Pedido ${order.code} revertido para Pendente!`, 'warning');
@@ -228,6 +236,24 @@ export const useStore = create<AppStore>()(
         const webhookUrl = get().sheetWebhookUrl;
         if (webhookUrl) {
           removeOrderFromGoogleSheet(order.code, webhookUrl);
+        }
+      },
+      purgeExpiredPaidOrders: () => {
+        const ONE_HOUR_MS = 60 * 60 * 1000;
+        const now = Date.now();
+        const currentOrders = get().orders;
+        const activeOrders = currentOrders.filter(
+          (o) => !(o.status === 'PAID' && o.paidAt && now - o.paidAt >= ONE_HOUR_MS)
+        );
+        if (activeOrders.length !== currentOrders.length) {
+          const activeModalId = get().activeModalOrderId;
+          const modalStillExists = activeOrders.some((o) => o.id === activeModalId);
+          set({
+            orders: activeOrders,
+            ...(modalStillExists
+              ? {}
+              : { activeModalOrderId: null, isModalEditing: false, modalDraftItems: [] })
+          });
         }
       },
 
@@ -597,7 +623,8 @@ export const useStore = create<AppStore>()(
           status: 'PAID',
           items: [...items],
           total,
-          paymentMethod
+          paymentMethod,
+          paidAt: Date.now()
         };
 
         set({
@@ -627,6 +654,13 @@ export const useStore = create<AppStore>()(
           state.products = state.products.map((p) =>
             p.icon === 'fa-can-food' ? { ...p, icon: 'fa-bottle-droplet' } : p
           );
+        }
+        if (state && state.orders) {
+          const ONE_HOUR_MS = 60 * 60 * 1000;
+          const now = Date.now();
+          state.orders = state.orders
+            .map((o) => (o.status === 'PAID' && !o.paidAt ? { ...o, paidAt: now } : o))
+            .filter((o) => !(o.status === 'PAID' && o.paidAt && now - o.paidAt >= ONE_HOUR_MS));
         }
       }
     }
