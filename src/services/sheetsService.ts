@@ -2,6 +2,7 @@ import { FixedProduct, Order } from '../types';
 import { getPaymentMethodByName } from '../config/paymentMethods';
 import { getCurrentBRDateTime, roundCurrency } from '../utils/formatters';
 import {
+  SheetQueueAction,
   enqueueSheetAction,
   getPendingCount,
   isOnline,
@@ -22,8 +23,13 @@ export interface SheetSaleRow {
   valorLiquido: number;
 }
 
+export function isValidWebhookUrl(url: string): boolean {
+  const cleanUrl = url.trim();
+  return Boolean(cleanUrl && /^https?:\/\//i.test(cleanUrl));
+}
+
 /**
- * Monta as linhas do pedido exatamente na estrutura esperada pelo Google Apps Script (aba "Vendas")
+ * Monta as linhas do pedido exatamente na estrutura esperada pelo Google Apps Script (aba "Vendas").
  */
 export function buildSheetRowsForOrder(order: Order): SheetSaleRow[] {
   const method = getPaymentMethodByName(order.paymentMethod || 'Pix');
@@ -34,7 +40,6 @@ export function buildSheetRowsForOrder(order: Order): SheetSaleRow[] {
     const unitPrice = item.type === 'SELF_SERVICE' ? item.pricePerKg : item.unitPrice;
     const gross = roundCurrency(item.subtotal);
     const feeVal = roundCurrency(gross * feePct);
-    const net = roundCurrency(gross - feeVal);
 
     return {
       idVenda: order.code,
@@ -46,152 +51,106 @@ export function buildSheetRowsForOrder(order: Order): SheetSaleRow[] {
       formaPagamento: method.name,
       taxaPct: feePct,
       valorTaxa: feeVal,
-      valorLiquido: net
+      valorLiquido: roundCurrency(gross - feeVal)
     };
   });
 }
 
-/**
- * Envia o pedido pago para o Web App do Google Apps Script.
- * Se offline ou se já houver itens pendentes na fila, enfileira para preservar ordem FIFO rigorosa.
- */
-export async function sendOrderToGoogleSheet(order: Order, webhookUrl: string): Promise<boolean> {
-  const cleanUrl = webhookUrl.trim();
-  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) return false;
+export function buildSheetPayload(action: SheetQueueAction): string {
+  switch (action.type) {
+    case 'SEND_ORDER':
+      return JSON.stringify({ rows: buildSheetRowsForOrder(action.order) });
 
+    case 'REMOVE_ORDER':
+      return JSON.stringify({ removeOrderId: action.orderCode });
+
+    case 'SYNC_CATALOG': {
+      const { date, time } = getCurrentBRDateTime();
+      return JSON.stringify({
+        catalog: {
+          pricePerKg: roundCurrency(action.pricePerKg),
+          updatedAt: `${date} ${time}`,
+          products: action.products.map((p) => ({
+            id: p.id,
+            name: p.name,
+            badge: p.badge,
+            description: p.description,
+            price: roundCurrency(p.price)
+          }))
+        }
+      });
+    }
+  }
+}
+
+export async function postToWebhook(webhookUrl: string, body: string): Promise<void> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    await fetch(webhookUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function dispatchSheetAction(action: SheetQueueAction, label: string): Promise<boolean> {
+  const cleanUrl = action.webhookUrl.trim();
+  if (!isValidWebhookUrl(cleanUrl)) return false;
+
+  const normalized = { ...action, webhookUrl: cleanUrl } as SheetQueueAction;
+
+  // Se offline ou já houver itens pendentes, enfileira para manter ordem FIFO rigorosa
   if (!isOnline() || getPendingCount() > 0) {
-    console.info(`[GoogleSheets] Dispositivo offline ou fila pendente. Enfileirando envio da venda ${order.code}.`);
-    enqueueSheetAction({ type: 'SEND_ORDER', order, webhookUrl: cleanUrl });
+    console.info(`[GoogleSheets] Dispositivo offline ou fila pendente. Enfileirando ${label}.`);
+    enqueueSheetAction(normalized);
     if (isOnline()) {
       processSheetQueue();
     }
     return false;
   }
 
-  const rows = buildSheetRowsForOrder(order);
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000);
-
   try {
-    await fetch(cleanUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ rows }),
-      signal: controller.signal
-    });
+    await postToWebhook(cleanUrl, buildSheetPayload(normalized));
     return true;
   } catch (error) {
-    console.error(`[GoogleSheets] Erro ao enviar venda ${order.code} para Google Sheets. Enfileirando...`, error);
-    enqueueSheetAction({ type: 'SEND_ORDER', order, webhookUrl: cleanUrl });
+    console.error(`[GoogleSheets] Erro ao processar ${label}. Enfileirando...`, error);
+    enqueueSheetAction(normalized);
     if (isOnline()) {
       scheduleAutoRetry(5000);
     }
     return false;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
-/**
- * Remove as linhas de um pedido da aba "Vendas" quando o pagamento é revertido.
- * Se offline ou se já houver itens pendentes na fila, enfileira para preservar ordem FIFO rigorosa.
- */
-export async function removeOrderFromGoogleSheet(
-  orderCode: string,
-  webhookUrl: string
-): Promise<boolean> {
-  const cleanUrl = webhookUrl.trim();
-  if (!cleanUrl || !orderCode || !/^https?:\/\//i.test(cleanUrl)) return false;
-
-  if (!isOnline() || getPendingCount() > 0) {
-    console.info(`[GoogleSheets] Dispositivo offline ou fila pendente. Enfileirando remoção da venda ${orderCode}.`);
-    enqueueSheetAction({ type: 'REMOVE_ORDER', orderCode, webhookUrl: cleanUrl });
-    if (isOnline()) {
-      processSheetQueue();
-    }
-    return false;
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000);
-
-  try {
-    await fetch(cleanUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ removeOrderId: orderCode }),
-      signal: controller.signal
-    });
-    return true;
-  } catch (error) {
-    console.error(`[GoogleSheets] Erro ao remover venda ${orderCode} do Google Sheets. Enfileirando...`, error);
-    enqueueSheetAction({ type: 'REMOVE_ORDER', orderCode, webhookUrl: cleanUrl });
-    if (isOnline()) {
-      scheduleAutoRetry(5000);
-    }
-    return false;
-  } finally {
-    clearTimeout(timeoutId);
-  }
+export function sendOrderToGoogleSheet(order: Order, webhookUrl: string): Promise<boolean> {
+  return dispatchSheetAction(
+    { type: 'SEND_ORDER', order, webhookUrl },
+    `envio da venda ${order.code}`
+  );
 }
 
-/**
- * Sincroniza o preço do quilo e todos os produtos do cardápio com a aba "Produtos" da planilha.
- * Se offline ou se já houver itens pendentes na fila, enfileira para preservar ordem FIFO rigorosa.
- */
-export async function syncCatalogToGoogleSheet(
+export function removeOrderFromGoogleSheet(orderCode: string, webhookUrl: string): Promise<boolean> {
+  if (!orderCode) return Promise.resolve(false);
+  return dispatchSheetAction(
+    { type: 'REMOVE_ORDER', orderCode, webhookUrl },
+    `remoção da venda ${orderCode}`
+  );
+}
+
+export function syncCatalogToGoogleSheet(
   pricePerKg: number,
   products: FixedProduct[],
   webhookUrl: string
 ): Promise<boolean> {
-  const cleanUrl = webhookUrl.trim();
-  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) return false;
-
-  if (!isOnline() || getPendingCount() > 0) {
-    console.info('[GoogleSheets] Dispositivo offline ou fila pendente. Enfileirando sincronização do catálogo.');
-    enqueueSheetAction({ type: 'SYNC_CATALOG', pricePerKg, products, webhookUrl: cleanUrl });
-    if (isOnline()) {
-      processSheetQueue();
-    }
-    return false;
-  }
-
-  const { date, time } = getCurrentBRDateTime();
-  const catalog = {
-    pricePerKg: roundCurrency(pricePerKg),
-    updatedAt: `${date} ${time}`,
-    products: products.map((p) => ({
-      id: p.id,
-      name: p.name,
-      badge: p.badge,
-      description: p.description,
-      price: roundCurrency(p.price)
-    }))
-  };
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000);
-
-  try {
-    await fetch(cleanUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ catalog }),
-      signal: controller.signal
-    });
-    return true;
-  } catch (error) {
-    console.error('[GoogleSheets] Erro ao sincronizar cardápio com o Google Sheets. Enfileirando...', error);
-    enqueueSheetAction({ type: 'SYNC_CATALOG', pricePerKg, products, webhookUrl: cleanUrl });
-    if (isOnline()) {
-      scheduleAutoRetry(5000);
-    }
-    return false;
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  return dispatchSheetAction(
+    { type: 'SYNC_CATALOG', pricePerKg, products, webhookUrl },
+    'sincronização do catálogo'
+  );
 }
-
