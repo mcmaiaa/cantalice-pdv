@@ -7,11 +7,17 @@ import { OrderDetailsModal } from './components/OrderDetailsModal';
 import { PaymentModal } from './components/PaymentModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ConfirmModal } from './components/ConfirmModal';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 
 export const App: React.FC = () => {
   const activeView = useStore((state) => state.activeView);
   const toasts = useStore((state) => state.toasts);
   const purgeExpiredPaidOrders = useStore((state) => state.purgeExpiredPaidOrders);
+  const initSheetSyncQueue = useStore((state) => state.initSheetSyncQueue);
+
+  useEffect(() => {
+    initSheetSyncQueue();
+  }, [initSheetSyncQueue]);
 
   useEffect(() => {
     purgeExpiredPaidOrders();
@@ -42,6 +48,9 @@ export const App: React.FC = () => {
 
       {/* Modal Global de Confirmação (substitui window.confirm e alerts) */}
       <ConfirmModal />
+
+      {/* Alerta Não-Intrusivo de Atualização do Service Worker */}
+      <PwaUpdatePrompt />
 
       {/* Sistema de Notificações Toast */}
       <div className="fixed bottom-6 right-6 z-[100] flex flex-col gap-2 pointer-events-none">

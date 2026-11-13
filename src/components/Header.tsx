@@ -14,8 +14,92 @@ export const Header: React.FC = () => {
   const cancelEditingOrder = useStore((state) => state.cancelEditingOrder);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
   const isPhysicalScaleActive = useStore((state) => state.isPhysicalScaleActive);
+  const pendingSyncCount = useStore((state) => state.pendingSyncCount);
 
   const [clock, setClock] = useState(() => getCurrentBRDateTime());
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
+  const [isInstallable, setIsInstallable] = useState(false);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    const isStandalone =
+      (typeof window !== 'undefined' &&
+        (window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: fullscreen)').matches ||
+          window.matchMedia('(display-mode: minimal-ui)').matches ||
+          (window.navigator as unknown as { standalone?: boolean }).standalone === true));
+
+    // Verifica se o evento beforeinstallprompt já foi capturado precocemente em main.tsx
+    const earlyPrompt = (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt;
+    if (earlyPrompt && !isStandalone) {
+      setInstallPrompt(earlyPrompt as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
+      setIsInstallable(true);
+    }
+
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt = e;
+      setInstallPrompt(e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
+      setIsInstallable(true);
+    };
+
+    const handleAppInstalled = () => {
+      (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt = undefined;
+      setIsInstallable(false);
+      setInstallPrompt(null);
+    };
+
+    let mediaQuery: MediaQueryList | null = null;
+    let handleMediaChange: ((e: MediaQueryListEvent) => void) | null = null;
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      mediaQuery = window.matchMedia('(display-mode: standalone)');
+      handleMediaChange = (e: MediaQueryListEvent) => {
+        if (e.matches) {
+          setIsInstallable(false);
+          setInstallPrompt(null);
+        }
+      };
+      if (mediaQuery.addEventListener) {
+        mediaQuery.addEventListener('change', handleMediaChange);
+      }
+    }
+
+    if (!isStandalone) {
+      window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.addEventListener('appinstalled', handleAppInstalled);
+    }
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      if (mediaQuery && handleMediaChange && mediaQuery.removeEventListener) {
+        mediaQuery.removeEventListener('change', handleMediaChange);
+      }
+      if (!isStandalone) {
+        window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+        window.removeEventListener('appinstalled', handleAppInstalled);
+      }
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      await installPrompt.userChoice;
+    } catch (err) {
+      console.warn('[PWA] Erro ao executar prompt de instalação:', err);
+    } finally {
+      (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt = undefined;
+      setIsInstallable(false);
+      setInstallPrompt(null);
+    }
+  };
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -102,6 +186,49 @@ export const Header: React.FC = () => {
 
             {/* Ações do Cabeçalho */}
             <div className="flex items-center gap-3">
+              {/* Indicador de Conectividade / Fila Offline */}
+              <div
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                  isOnline
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+                    : 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+                }`}
+                title={
+                  isOnline
+                    ? pendingSyncCount > 0
+                      ? `Conectado à internet. ${pendingSyncCount} operação(ões) sincronizando com Google Sheets.`
+                      : 'Conectado à internet. Sistema online.'
+                    : `Modo offline ativo. Operações de balcão continuam normalmente.${
+                        pendingSyncCount > 0 ? ` ${pendingSyncCount} operação(ões) na fila de envio.` : ''
+                      }`
+                }
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                  }`}
+                ></span>
+                <span>{isOnline ? 'Online' : 'Offline'}</span>
+                {pendingSyncCount > 0 && (
+                  <span className="bg-amber-400/20 text-amber-300 border border-amber-400/40 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold">
+                    {pendingSyncCount} {pendingSyncCount === 1 ? 'pendente' : 'pendentes'}
+                  </span>
+                )}
+              </div>
+
+              {/* Botão de Instalação PWA (quando disponível) */}
+              {isInstallable && (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer"
+                  title="Instalar aplicativo de balcão"
+                >
+                  <i className="fa-solid fa-cloud-arrow-up text-sm"></i>
+                  <span className="hidden md:inline">Instalar App</span>
+                </button>
+              )}
+
               <div className="hidden sm:flex items-center gap-2 bg-acai-950/40 border border-acai-600/40 px-3.5 py-2 rounded-xl text-xs text-acai-100">
                 <i className="fa-regular fa-clock text-amber-300"></i>
                 <span className="font-mono font-semibold">
@@ -169,6 +296,48 @@ export const Header: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3">
+              {/* Indicador de Conectividade / Fila Offline */}
+              <div
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                  isOnline
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+                    : 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+                }`}
+                title={
+                  isOnline
+                    ? pendingSyncCount > 0
+                      ? `Conectado à internet. ${pendingSyncCount} operação(ões) sincronizando com Google Sheets.`
+                      : 'Conectado à internet. Sistema online.'
+                    : `Modo offline ativo. Operações de balcão continuam normalmente.${
+                        pendingSyncCount > 0 ? ` ${pendingSyncCount} operação(ões) na fila de envio.` : ''
+                      }`
+                }
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                  }`}
+                ></span>
+                <span>{isOnline ? 'Online' : 'Offline'}</span>
+                {pendingSyncCount > 0 && (
+                  <span className="bg-amber-400/20 text-amber-300 border border-amber-400/40 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold">
+                    {pendingSyncCount} {pendingSyncCount === 1 ? 'pendente' : 'pendentes'}
+                  </span>
+                )}
+              </div>
+
+              {isInstallable && (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer"
+                  title="Instalar aplicativo de balcão"
+                >
+                  <i className="fa-solid fa-cloud-arrow-up text-sm"></i>
+                  <span className="hidden md:inline">Instalar App</span>
+                </button>
+              )}
+
               {isPhysicalScaleActive ? (
                 <div className="flex items-center gap-2 bg-emerald-950/40 px-3.5 py-2 rounded-xl border border-emerald-500/40 text-xs text-emerald-200">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
