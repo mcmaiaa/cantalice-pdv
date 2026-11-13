@@ -29,6 +29,12 @@ import {
   sendOrderToGoogleSheet,
   syncCatalogToGoogleSheet
 } from './services/sheetsService';
+import {
+  getPendingCount,
+  subscribeQueue,
+  initSheetSyncAutoProcessing,
+  updatePendingQueueWebhookUrl
+} from './services/sheetsSyncQueue';
 
 export interface ConfirmModalConfig {
   title: string;
@@ -125,7 +131,13 @@ interface AppStore {
   modalAddFixed: (productId: string) => void;
   saveModalChanges: () => void;
   markActiveModalAsPaid: (paymentMethod?: string) => void;
+
+  // Sincronização Offline com Google Sheets
+  pendingSyncCount: number;
+  initSheetSyncQueue: () => void;
 }
+
+let isStoreSyncInitialized = false;
 
 export const useStore = create<AppStore>()(
   persist(
@@ -138,6 +150,16 @@ export const useStore = create<AppStore>()(
             ? { simulatedWeightGrams: 0 }
             : {})
         })),
+      // Sincronização da Planilha
+      pendingSyncCount: getPendingCount(),
+      initSheetSyncQueue: () => {
+        if (isStoreSyncInitialized) return;
+        isStoreSyncInitialized = true;
+        subscribeQueue((count) => set({ pendingSyncCount: count }));
+        initSheetSyncAutoProcessing((flushedCount) => {
+          get().addToast(`Sincronização com Google Sheets: ${flushedCount} ${flushedCount === 1 ? 'item enviado' : 'itens enviados'}!`, 'success');
+        });
+      },
       // Notificações e Confirmações
       toasts: [],
       addToast: (message, type = 'success') => {
@@ -162,9 +184,14 @@ export const useStore = create<AppStore>()(
       sheetWebhookUrl: '',
       setSheetWebhookUrl: (url) => {
         const cleanUrl = url.trim();
+        if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+          get().addToast('URL inválida. A URL deve iniciar com https:// (Web App do Google Scripts).', 'warning');
+          return;
+        }
         set({ sheetWebhookUrl: cleanUrl });
         get().addToast('URL da planilha salva com sucesso!', 'success');
         if (cleanUrl) {
+          updatePendingQueueWebhookUrl(cleanUrl);
           syncCatalogToGoogleSheet(get().currentPricePerKg, get().products, cleanUrl);
         }
       },
