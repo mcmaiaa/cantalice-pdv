@@ -5,72 +5,51 @@ export const PwaUpdatePrompt: React.FC = () => {
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
 
-  const currentComandaItems = useStore((state) => state.currentComandaItems);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
-
-  // Mantém referência atualizada dos itens da comanda para verificação assíncrona
-  const currentComandaItemsRef = useRef(currentComandaItems);
-  useEffect(() => {
-    currentComandaItemsRef.current = currentComandaItems;
-  }, [currentComandaItems]);
-
-  // Flag para permitir recarregamento quando o usuário confirma explicitamente a atualização
   const isUserConfirmedReloadRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-      return;
-    }
+    if (!('serviceWorker' in navigator)) return;
 
-    const checkServiceWorker = (reg: ServiceWorkerRegistration) => {
-      // Caso já exista um worker aguardando ativação
+    const showUpdateFor = (worker: ServiceWorker) => {
+      setWaitingWorker(worker);
+      setShowPrompt(true);
+    };
+
+    navigator.serviceWorker.ready.then((reg) => {
       if (reg.waiting) {
-        setWaitingWorker(reg.waiting);
-        setShowPrompt(true);
+        showUpdateFor(reg.waiting);
       }
 
-      // Caso uma nova versão seja detectada durante a sessão
       reg.addEventListener('updatefound', () => {
         const newWorker = reg.installing;
         if (!newWorker) return;
 
         newWorker.addEventListener('statechange', () => {
           if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-            setWaitingWorker(newWorker);
-            setShowPrompt(true);
+            showUpdateFor(newWorker);
           }
         });
       });
-    };
+    });
 
-    navigator.serviceWorker.ready.then(checkServiceWorker);
-
-    // Checa por atualizações ao restabelecer conectividade
     const handleOnline = () => {
-      navigator.serviceWorker.ready
-        .then((reg) => reg.update())
-        .catch(() => {});
+      navigator.serviceWorker.ready.then((reg) => reg.update()).catch(() => {});
     };
-    window.addEventListener('online', handleOnline);
 
     const handleControllerChange = () => {
-      // Se a atualização foi confirmada explicitamente pelo usuário, permite o reload mesmo com itens na comanda
-      if (isUserConfirmedReloadRef.current) {
-        window.location.reload();
+      const { currentComandaItems, editingOrderId } = useStore.getState();
+      const hasOpenComanda = currentComandaItems.length > 0 || editingOrderId !== null;
+
+      if (!isUserConfirmedReloadRef.current && hasOpenComanda) {
+        console.warn('[PWA] Reload automático adiado para proteger comanda em aberto.');
         return;
       }
 
-      // Se houver itens na comanda ou edição ativa e for transição espontânea/automática, NUNCA força recarregamento destrutivo
-      const isEditing = useStore.getState().editingOrderId !== null;
-      if (currentComandaItemsRef.current.length > 0 || isEditing) {
-        console.warn(
-          '[PWA] Nova versão assumiu o controle, mas o recarregamento automático foi bloqueado para proteger a comanda aberta.'
-        );
-        return;
-      }
       window.location.reload();
     };
 
+    window.addEventListener('online', handleOnline);
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
 
     return () => {
@@ -83,29 +62,23 @@ export const PwaUpdatePrompt: React.FC = () => {
     isUserConfirmedReloadRef.current = true;
     if (waitingWorker) {
       waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-      // Fallback reload caso o evento controllerchange não dispare
-      setTimeout(() => {
-        window.location.reload();
-      }, 1000);
+      setTimeout(() => window.location.reload(), 1000);
     } else {
       window.location.reload();
     }
   };
 
   const handleUpdateClick = () => {
-    const isEditing = useStore.getState().editingOrderId !== null;
-    if (currentComandaItems.length > 0 || isEditing) {
-      // Salvaguarda explícita: comanda em aberto
+    const { currentComandaItems, editingOrderId } = useStore.getState();
+    if (currentComandaItems.length > 0 || editingOrderId !== null) {
       openConfirmModal({
         title: 'Atualizar aplicativo agora?',
         message:
-          'Existem alterações na comanda atual que ainda não foram finalizadas. Ao atualizar agora, a comanda atual será reiniciada. Deseja realmente prosseguir com a atualização?',
+          'Existem alterações na comanda atual que ainda não foram finalizadas. Ao atualizar agora, a comanda atual será reiniciada. Deseja realmente prosseguir?',
         confirmText: 'Sim, atualizar',
         cancelText: 'Continuar comanda',
         variant: 'warning',
-        onConfirm: () => {
-          applyUpdate();
-        }
+        onConfirm: applyUpdate
       });
       return;
     }

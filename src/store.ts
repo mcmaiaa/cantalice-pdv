@@ -25,6 +25,7 @@ import {
 } from './config/catalog';
 import { scaleSerialService } from './services/scaleSerialService';
 import {
+  isValidWebhookUrl,
   removeOrderFromGoogleSheet,
   sendOrderToGoogleSheet,
   syncCatalogToGoogleSheet
@@ -92,11 +93,11 @@ interface AppStore {
   startEditingOrder: (orderId: number) => void;
   saveEditingOrder: () => void;
   cancelEditingOrder: () => void;
+  requestLeaveComanda: () => void;
   currentComandaItems: OrderItem[];
   simulatedWeightGrams: number;
   currentPricePerKg: number;
   setSimulatedWeight: (grams: number) => void;
-  adjustSimulatedWeight: (delta: number) => void;
   setPricePerKg: (val: number) => void;
   addSelfServiceToComanda: () => void;
   addFixedProductToComanda: (productId: string) => void;
@@ -115,22 +116,10 @@ interface AppStore {
   setPhysicalWeight: (reading: ScaleReading) => void;
   initPhysicalScaleAutoConnect: () => Promise<void>;
 
-  // Tela 3: Modal de Detalhes e Edição
+  // Tela 3: Modal de Detalhes
   activeModalOrderId: number | null;
-  isModalEditing: boolean;
-  modalDraftItems: OrderItem[];
   openOrderModal: (orderId: number) => void;
   closeOrderModal: () => void;
-  enterModalEdit: () => void;
-  cancelModalEdit: () => void;
-  modalAdjustFixedQty: (uid: string, delta: number) => void;
-  modalAdjustWeight: (uid: string, delta: number) => void;
-  modalSetWeight: (uid: string, grams: number) => void;
-  modalRemoveItem: (uid: string) => void;
-  modalAddSelfService: (grams: number) => void;
-  modalAddFixed: (productId: string) => void;
-  saveModalChanges: () => void;
-  markActiveModalAsPaid: (paymentMethod?: string) => void;
 
   // Sincronização Offline com Google Sheets
   pendingSyncCount: number;
@@ -184,7 +173,7 @@ export const useStore = create<AppStore>()(
       sheetWebhookUrl: '',
       setSheetWebhookUrl: (url) => {
         const cleanUrl = url.trim();
-        if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+        if (cleanUrl && !isValidWebhookUrl(cleanUrl)) {
           get().addToast('URL inválida. A URL deve iniciar com https:// (Web App do Google Scripts).', 'warning');
           return;
         }
@@ -283,9 +272,7 @@ export const useStore = create<AppStore>()(
           const modalStillExists = activeOrders.some((o) => o.id === activeModalId);
           set({
             orders: activeOrders,
-            ...(modalStillExists
-              ? {}
-              : { activeModalOrderId: null, isModalEditing: false, modalDraftItems: [] })
+            ...(modalStillExists ? {} : { activeModalOrderId: null })
           });
         }
       },
@@ -353,11 +340,6 @@ export const useStore = create<AppStore>()(
           simulatedWeightGrams: Math.max(0, Math.min(30000, Number(grams) || 0)),
           isWeightStable: true
         }),
-      adjustSimulatedWeight: (delta) =>
-        set((state) => ({
-          simulatedWeightGrams: Math.max(0, Math.min(30000, state.simulatedWeightGrams + delta)),
-          isWeightStable: true
-        })),
       setPricePerKg: (val) => {
         const parsed = Math.max(0, roundCurrency(val));
         set({ currentPricePerKg: parsed });
@@ -483,6 +465,33 @@ export const useStore = create<AppStore>()(
           activeView: 'ORDERS_BOARD'
         });
       },
+      requestLeaveComanda: () => {
+        const { editingOrderId, currentComandaItems, cancelEditingOrder, clearComandaItems, setActiveView, openConfirmModal } = get();
+        const leave = () => {
+          if (editingOrderId) {
+            cancelEditingOrder();
+          } else {
+            clearComandaItems();
+            setActiveView('ORDERS_BOARD');
+          }
+        };
+
+        if (currentComandaItems.length === 0) {
+          leave();
+          return;
+        }
+
+        openConfirmModal({
+          title: editingOrderId ? 'Descartar alterações do pedido?' : 'Descartar comanda?',
+          message: editingOrderId
+            ? 'Existem alterações nesta comanda que ainda não foram salvas. Deseja realmente descartar e voltar ao quadro de pedidos?'
+            : 'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda e voltar para o quadro de pedidos?',
+          confirmText: editingOrderId ? 'Sim, descartar' : 'Sim, descartar comanda',
+          cancelText: 'Continuar na comanda',
+          variant: 'warning',
+          onConfirm: leave
+        });
+      },
       clearComandaItems: () => set({ currentComandaItems: [] }),
       finalizeNewOrder: () => {
         const { editingOrderId, currentComandaItems, nextOrderSequence } = get();
@@ -518,163 +527,11 @@ export const useStore = create<AppStore>()(
       },
 
       activeModalOrderId: null,
-      isModalEditing: false,
-      modalDraftItems: [],
       openOrderModal: (orderId) => {
-        const order = get().orders.find((o) => o.id === orderId);
-        if (!order) return;
-        set({
-          activeModalOrderId: orderId,
-          isModalEditing: false,
-          modalDraftItems: JSON.parse(JSON.stringify(order.items))
-        });
+        if (!get().orders.some((o) => o.id === orderId)) return;
+        set({ activeModalOrderId: orderId });
       },
-      closeOrderModal: () =>
-        set({ activeModalOrderId: null, isModalEditing: false, modalDraftItems: [] }),
-      enterModalEdit: () => set({ isModalEditing: true }),
-      cancelModalEdit: () => {
-        const order = get().orders.find((o) => o.id === get().activeModalOrderId);
-        set({
-          isModalEditing: false,
-          modalDraftItems: order ? JSON.parse(JSON.stringify(order.items)) : []
-        });
-      },
-      modalAdjustFixedQty: (uid, delta) =>
-        set((state) => ({
-          modalDraftItems: state.modalDraftItems
-            .map((i) => {
-              if (i.uid !== uid || i.type !== 'FIXED') return i;
-              const nextQty = i.quantity + delta;
-              return nextQty > 0
-                ? { ...i, quantity: nextQty, subtotal: roundCurrency(nextQty * i.unitPrice) }
-                : null;
-            })
-            .filter(Boolean) as OrderItem[]
-        })),
-      modalAdjustWeight: (uid, delta) =>
-        set((state) => ({
-          modalDraftItems: state.modalDraftItems.map((i) => {
-            if (i.uid !== uid || i.type !== 'SELF_SERVICE') return i;
-            const nextWeight = Math.max(20, i.weightGrams + delta);
-            return {
-              ...i,
-              weightGrams: nextWeight,
-              subtotal: calculateSelfServiceValue(nextWeight, i.pricePerKg)
-            };
-          })
-        })),
-      modalSetWeight: (uid, grams) =>
-        set((state) => ({
-          modalDraftItems: state.modalDraftItems.map((i) => {
-            if (i.uid !== uid || i.type !== 'SELF_SERVICE') return i;
-            const validGrams = Math.max(20, Number(grams) || 20);
-            return {
-              ...i,
-              weightGrams: validGrams,
-              subtotal: calculateSelfServiceValue(validGrams, i.pricePerKg)
-            };
-          })
-        })),
-      modalRemoveItem: (uid) =>
-        set((state) => ({
-          modalDraftItems: state.modalDraftItems.filter((i) => i.uid !== uid)
-        })),
-      modalAddSelfService: (grams) => {
-        const { currentPricePerKg } = get();
-        if (grams <= 0) return;
-        const item: OrderItem = {
-          uid: generateUid(),
-          type: 'SELF_SERVICE',
-          name: 'Self-service de açaí',
-          weightGrams: grams,
-          pricePerKg: currentPricePerKg,
-          subtotal: calculateSelfServiceValue(grams, currentPricePerKg)
-        };
-        set((state) => ({ modalDraftItems: [...state.modalDraftItems, item] }));
-      },
-      modalAddFixed: (productId) => {
-        const prod = get().products.find((p) => p.id === productId);
-        if (!prod) return;
-        set((state) => {
-          const existing = state.modalDraftItems.find(
-            (i) => i.type === 'FIXED' && i.productId === productId
-          );
-          if (existing && existing.type === 'FIXED') {
-            return {
-              modalDraftItems: state.modalDraftItems.map((i) =>
-                i.uid === existing.uid && i.type === 'FIXED'
-                  ? {
-                      ...i,
-                      quantity: i.quantity + 1,
-                      subtotal: roundCurrency((i.quantity + 1) * i.unitPrice)
-                    }
-                  : i
-              )
-            };
-          }
-          return {
-            modalDraftItems: [
-              ...state.modalDraftItems,
-              {
-                uid: generateUid(),
-                type: 'FIXED',
-                productId: prod.id,
-                name: prod.name,
-                quantity: 1,
-                unitPrice: prod.price,
-                subtotal: roundCurrency(prod.price)
-              }
-            ]
-          };
-        });
-      },
-      saveModalChanges: () => {
-        const { activeModalOrderId, modalDraftItems, orders } = get();
-        if (!activeModalOrderId || modalDraftItems.length === 0) return;
-
-        const newTotal = roundCurrency(
-          modalDraftItems.reduce((acc, i) => acc + i.subtotal, 0)
-        );
-        set({
-          orders: orders.map((o) =>
-            o.id === activeModalOrderId
-              ? { ...o, items: [...modalDraftItems], total: newTotal }
-              : o
-          ),
-          isModalEditing: false
-        });
-        get().addToast('Alterações salvas com sucesso!', 'success');
-      },
-      markActiveModalAsPaid: (paymentMethod = 'Pix') => {
-        const { activeModalOrderId, isModalEditing, modalDraftItems, orders } = get();
-        if (!activeModalOrderId) return;
-
-        const curr = orders.find((o) => o.id === activeModalOrderId);
-        if (!curr) return;
-
-        const items = isModalEditing ? modalDraftItems : curr.items;
-        const total = roundCurrency(items.reduce((acc, i) => acc + i.subtotal, 0));
-        const paidOrder: Order = {
-          ...curr,
-          status: 'PAID',
-          items: [...items],
-          total,
-          paymentMethod,
-          paidAt: Date.now()
-        };
-
-        set({
-          orders: orders.map((o) => (o.id === activeModalOrderId ? paidOrder : o)),
-          isModalEditing: false,
-          paymentModalOrderId: null
-        });
-        get().addToast(`Pedido ${curr.code} marcado como pago via ${paymentMethod}!`, 'paid');
-
-        const webhookUrl = get().sheetWebhookUrl;
-        if (webhookUrl) {
-          sendOrderToGoogleSheet(paidOrder, webhookUrl);
-        }
-      }
+      closeOrderModal: () => set({ activeModalOrderId: null })
     }),
     {
       name: 'cantalice_pdv_storage',

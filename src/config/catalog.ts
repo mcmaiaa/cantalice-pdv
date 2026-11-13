@@ -59,9 +59,3 @@ export const FIXED_PRODUCTS_CATALOG: FixedProduct[] = [
     colorClass: 'bg-red-100 text-red-700'
   }
 ];
-
-export const catalog = FIXED_PRODUCTS_CATALOG;
-
-export function getFixedProductById(productId: string): FixedProduct | undefined {
-  return FIXED_PRODUCTS_CATALOG.find((p) => p.id === productId);
-}

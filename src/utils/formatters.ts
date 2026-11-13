@@ -40,7 +40,3 @@ export function calculateSelfServiceValue(weightGrams: number, pricePerKg: numbe
   const weightKg = weightGrams / 1000;
   return roundCurrency(weightKg * pricePerKg);
 }
-
-export const formatCurrency = formatBRL;
-export const padOrderNumber = formatOrderCode;
-export const getNowBR = getCurrentBRDateTime;

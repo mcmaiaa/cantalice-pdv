@@ -2,140 +2,73 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { getCurrentBRDateTime, formatOrderCode } from '../utils/formatters';
 
+interface ConnectivityBadgeProps {
+  isOnline: boolean;
+  pendingSyncCount: number;
+}
+
+const ConnectivityBadge: React.FC<ConnectivityBadgeProps> = ({ isOnline, pendingSyncCount }) => {
+  const pendingSuffix =
+    pendingSyncCount > 0
+      ? ` ${pendingSyncCount} operação(ões) ${isOnline ? 'sincronizando com Google Sheets.' : 'na fila de envio.'}`
+      : '';
+
+  const title = isOnline
+    ? `Conectado à internet.${pendingSuffix || ' Sistema online.'}`
+    : `Modo offline ativo. Operações de balcão continuam normalmente.${pendingSuffix}`;
+
+  return (
+    <div
+      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+        isOnline
+          ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+          : 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+      }`}
+      title={title}
+    >
+      <span
+        className={`w-2 h-2 rounded-full ${
+          isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+        }`}
+      ></span>
+      <span>{isOnline ? 'Online' : 'Offline'}</span>
+      {pendingSyncCount > 0 && (
+        <span className="bg-amber-400/20 text-amber-300 border border-amber-400/40 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold">
+          {pendingSyncCount} {pendingSyncCount === 1 ? 'pendente' : 'pendentes'}
+        </span>
+      )}
+    </div>
+  );
+};
+
 export const Header: React.FC = () => {
   const activeView = useStore((state) => state.activeView);
   const setActiveView = useStore((state) => state.setActiveView);
   const orders = useStore((state) => state.orders);
   const nextOrderSequence = useStore((state) => state.nextOrderSequence);
-  const currentComandaItems = useStore((state) => state.currentComandaItems);
-  const clearComandaItems = useStore((state) => state.clearComandaItems);
   const openPasswordGate = useStore((state) => state.openPasswordGate);
   const editingOrderId = useStore((state) => state.editingOrderId);
-  const cancelEditingOrder = useStore((state) => state.cancelEditingOrder);
-  const openConfirmModal = useStore((state) => state.openConfirmModal);
+  const requestLeaveComanda = useStore((state) => state.requestLeaveComanda);
   const isPhysicalScaleActive = useStore((state) => state.isPhysicalScaleActive);
   const pendingSyncCount = useStore((state) => state.pendingSyncCount);
 
   const [clock, setClock] = useState(() => getCurrentBRDateTime());
-  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
-  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
-  const [isInstallable, setIsInstallable] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-
-    const isStandalone =
-      (typeof window !== 'undefined' &&
-        (window.matchMedia('(display-mode: standalone)').matches ||
-          window.matchMedia('(display-mode: fullscreen)').matches ||
-          window.matchMedia('(display-mode: minimal-ui)').matches ||
-          (window.navigator as unknown as { standalone?: boolean }).standalone === true));
-
-    // Verifica se o evento beforeinstallprompt já foi capturado precocemente em main.tsx
-    const earlyPrompt = (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt;
-    if (earlyPrompt && !isStandalone) {
-      setInstallPrompt(earlyPrompt as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
-      setIsInstallable(true);
-    }
-
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt = e;
-      setInstallPrompt(e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
-      setIsInstallable(true);
-    };
-
-    const handleAppInstalled = () => {
-      (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt = undefined;
-      setIsInstallable(false);
-      setInstallPrompt(null);
-    };
-
-    let mediaQuery: MediaQueryList | null = null;
-    let handleMediaChange: ((e: MediaQueryListEvent) => void) | null = null;
-    if (typeof window !== 'undefined' && window.matchMedia) {
-      mediaQuery = window.matchMedia('(display-mode: standalone)');
-      handleMediaChange = (e: MediaQueryListEvent) => {
-        if (e.matches) {
-          setIsInstallable(false);
-          setInstallPrompt(null);
-        }
-      };
-      if (mediaQuery.addEventListener) {
-        mediaQuery.addEventListener('change', handleMediaChange);
-      }
-    }
-
-    if (!isStandalone) {
-      window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.addEventListener('appinstalled', handleAppInstalled);
-    }
+    const clockTimer = setInterval(() => setClock(getCurrentBRDateTime()), 10000);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      if (mediaQuery && handleMediaChange && mediaQuery.removeEventListener) {
-        mediaQuery.removeEventListener('change', handleMediaChange);
-      }
-      if (!isStandalone) {
-        window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-        window.removeEventListener('appinstalled', handleAppInstalled);
-      }
+      clearInterval(clockTimer);
     };
   }, []);
-
-  const handleInstallClick = async () => {
-    if (!installPrompt) return;
-    try {
-      await installPrompt.prompt();
-      await installPrompt.userChoice;
-    } catch (err) {
-      console.warn('[PWA] Erro ao executar prompt de instalação:', err);
-    } finally {
-      (window as unknown as { __cantaliceInstallPrompt?: Event }).__cantaliceInstallPrompt = undefined;
-      setIsInstallable(false);
-      setInstallPrompt(null);
-    }
-  };
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setClock(getCurrentBRDateTime());
-    }, 10000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const handleBackToOrders = () => {
-    if (currentComandaItems.length > 0) {
-      openConfirmModal({
-        title: editingOrderId ? 'Descartar alterações do pedido?' : 'Descartar comanda?',
-        message: editingOrderId
-          ? 'Existem alterações nesta comanda que ainda não foram salvas. Deseja realmente descartar e voltar ao quadro de pedidos?'
-          : 'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda e voltar para o quadro de pedidos?',
-        confirmText: editingOrderId ? 'Sim, descartar' : 'Sim, descartar comanda',
-        cancelText: 'Continuar na comanda',
-        variant: 'warning',
-        onConfirm: () => {
-          if (editingOrderId) {
-            cancelEditingOrder();
-          } else {
-            clearComandaItems();
-            setActiveView('ORDERS_BOARD');
-          }
-        }
-      });
-      return;
-    }
-    if (editingOrderId) {
-      cancelEditingOrder();
-    } else {
-      clearComandaItems();
-      setActiveView('ORDERS_BOARD');
-    }
-  };
 
   const totalCount = orders.length;
   const provisionalCode = formatOrderCode(nextOrderSequence);
@@ -186,48 +119,7 @@ export const Header: React.FC = () => {
 
             {/* Ações do Cabeçalho */}
             <div className="flex items-center gap-3">
-              {/* Indicador de Conectividade / Fila Offline */}
-              <div
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
-                  isOnline
-                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
-                    : 'bg-amber-950/40 border-amber-500/40 text-amber-200'
-                }`}
-                title={
-                  isOnline
-                    ? pendingSyncCount > 0
-                      ? `Conectado à internet. ${pendingSyncCount} operação(ões) sincronizando com Google Sheets.`
-                      : 'Conectado à internet. Sistema online.'
-                    : `Modo offline ativo. Operações de balcão continuam normalmente.${
-                        pendingSyncCount > 0 ? ` ${pendingSyncCount} operação(ões) na fila de envio.` : ''
-                      }`
-                }
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
-                  }`}
-                ></span>
-                <span>{isOnline ? 'Online' : 'Offline'}</span>
-                {pendingSyncCount > 0 && (
-                  <span className="bg-amber-400/20 text-amber-300 border border-amber-400/40 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold">
-                    {pendingSyncCount} {pendingSyncCount === 1 ? 'pendente' : 'pendentes'}
-                  </span>
-                )}
-              </div>
-
-              {/* Botão de Instalação PWA (quando disponível) */}
-              {isInstallable && (
-                <button
-                  type="button"
-                  onClick={handleInstallClick}
-                  className="bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer"
-                  title="Instalar aplicativo de balcão"
-                >
-                  <i className="fa-solid fa-cloud-arrow-up text-sm"></i>
-                  <span className="hidden md:inline">Instalar App</span>
-                </button>
-              )}
+              <ConnectivityBadge isOnline={isOnline} pendingSyncCount={pendingSyncCount} />
 
               <div className="hidden sm:flex items-center gap-2 bg-acai-950/40 border border-acai-600/40 px-3.5 py-2 rounded-xl text-xs text-acai-100">
                 <i className="fa-regular fa-clock text-amber-300"></i>
@@ -261,7 +153,7 @@ export const Header: React.FC = () => {
             <div className="flex items-center gap-4">
               <button
                 type="button"
-                onClick={handleBackToOrders}
+                onClick={requestLeaveComanda}
                 className="bg-white/10 hover:bg-white/20 text-white border border-white/15 px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition cursor-pointer"
               >
                 <i className="fa-solid fa-arrow-left"></i>
@@ -271,72 +163,24 @@ export const Header: React.FC = () => {
               <div className="h-8 w-px bg-acai-600/80 hidden sm:block"></div>
 
               <div>
-                {editingOrder ? (
-                  <>
-                    <div className="flex items-center gap-3">
-                      <h1 className="text-2xl font-extrabold text-white">Alterando pedido</h1>
-                      <span className="bg-amber-300 text-acai-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
-                        Pedido {editingOrder.code}
-                      </span>
-                    </div>
-                    <p className="text-sm text-acai-200">Modifique a comanda usando a balança ou o cardápio</p>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-3">
-                      <h1 className="text-2xl font-extrabold text-white">Novo pedido</h1>
-                      <span className="bg-amber-300 text-acai-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
-                        Pedido {provisionalCode}
-                      </span>
-                    </div>
-                    <p className="text-sm text-acai-200">Adicione os itens à comanda e finalize o pedido</p>
-                  </>
-                )}
+                <div className="flex items-center gap-3">
+                  <h1 className="text-2xl font-extrabold text-white">
+                    {editingOrder ? 'Alterando pedido' : 'Novo pedido'}
+                  </h1>
+                  <span className="bg-amber-300 text-acai-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
+                    Pedido {editingOrder ? editingOrder.code : provisionalCode}
+                  </span>
+                </div>
+                <p className="text-sm text-acai-200">
+                  {editingOrder
+                    ? 'Modifique a comanda usando a balança ou o cardápio'
+                    : 'Adicione os itens à comanda e finalize o pedido'}
+                </p>
               </div>
             </div>
 
             <div className="flex items-center gap-3">
-              {/* Indicador de Conectividade / Fila Offline */}
-              <div
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
-                  isOnline
-                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
-                    : 'bg-amber-950/40 border-amber-500/40 text-amber-200'
-                }`}
-                title={
-                  isOnline
-                    ? pendingSyncCount > 0
-                      ? `Conectado à internet. ${pendingSyncCount} operação(ões) sincronizando com Google Sheets.`
-                      : 'Conectado à internet. Sistema online.'
-                    : `Modo offline ativo. Operações de balcão continuam normalmente.${
-                        pendingSyncCount > 0 ? ` ${pendingSyncCount} operação(ões) na fila de envio.` : ''
-                      }`
-                }
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    isOnline ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
-                  }`}
-                ></span>
-                <span>{isOnline ? 'Online' : 'Offline'}</span>
-                {pendingSyncCount > 0 && (
-                  <span className="bg-amber-400/20 text-amber-300 border border-amber-400/40 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold">
-                    {pendingSyncCount} {pendingSyncCount === 1 ? 'pendente' : 'pendentes'}
-                  </span>
-                )}
-              </div>
-
-              {isInstallable && (
-                <button
-                  type="button"
-                  onClick={handleInstallClick}
-                  className="bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer"
-                  title="Instalar aplicativo de balcão"
-                >
-                  <i className="fa-solid fa-cloud-arrow-up text-sm"></i>
-                  <span className="hidden md:inline">Instalar App</span>
-                </button>
-              )}
+              <ConnectivityBadge isOnline={isOnline} pendingSyncCount={pendingSyncCount} />
 
               {isPhysicalScaleActive ? (
                 <div className="flex items-center gap-2 bg-emerald-950/40 px-3.5 py-2 rounded-xl border border-emerald-500/40 text-xs text-emerald-200">
