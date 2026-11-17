@@ -8,12 +8,11 @@ export const ReceiptCart: React.FC = () => {
   const orders = useStore((state) => state.orders);
   const editingOrderId = useStore((state) => state.editingOrderId);
   const saveEditingOrder = useStore((state) => state.saveEditingOrder);
-  const cancelEditingOrder = useStore((state) => state.cancelEditingOrder);
+  const requestLeaveComanda = useStore((state) => state.requestLeaveComanda);
   const updateComandaFixedQuantity = useStore((state) => state.updateComandaFixedQuantity);
   const removeComandaItem = useStore((state) => state.removeComandaItem);
   const clearComandaItems = useStore((state) => state.clearComandaItems);
   const finalizeNewOrder = useStore((state) => state.finalizeNewOrder);
-  const setActiveView = useStore((state) => state.setActiveView);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
 
   const { date, time } = getCurrentBRDateTime();
@@ -36,35 +35,6 @@ export const ReceiptCart: React.FC = () => {
       variant: 'danger',
       onConfirm: () => clearComandaItems()
     });
-  };
-
-  const handleCancel = () => {
-    if (currentComandaItems.length > 0) {
-      openConfirmModal({
-        title: editingOrderId ? 'Cancelar edição do pedido?' : 'Descartar comanda?',
-        message: editingOrderId
-          ? 'Deseja descartar as alterações feitas e voltar para o quadro de pedidos?'
-          : 'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda?',
-        confirmText: editingOrderId ? 'Sim, descartar alterações' : 'Sim, descartar comanda',
-        cancelText: 'Continuar na comanda',
-        variant: 'warning',
-        onConfirm: () => {
-          if (editingOrderId) {
-            cancelEditingOrder();
-          } else {
-            clearComandaItems();
-            setActiveView('ORDERS_BOARD');
-          }
-        }
-      });
-      return;
-    }
-    if (editingOrderId) {
-      cancelEditingOrder();
-    } else {
-      clearComandaItems();
-      setActiveView('ORDERS_BOARD');
-    }
   };
 
   return (
@@ -231,7 +201,7 @@ export const ReceiptCart: React.FC = () => {
 
               <button
                 type="button"
-                onClick={handleCancel}
+                onClick={requestLeaveComanda}
                 className="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-200/70 border border-gray-200 transition cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <i className="fa-solid fa-xmark"></i>

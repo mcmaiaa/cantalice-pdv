@@ -59,11 +59,8 @@ const DEFAULT_STYLE: PaymentMethodStyle = {
 export const PaymentModal: React.FC = () => {
   const paymentModalOrderId = useStore((state) => state.paymentModalOrderId);
   const orders = useStore((state) => state.orders);
-  const activeModalOrderId = useStore((state) => state.activeModalOrderId);
-  const isModalEditing = useStore((state) => state.isModalEditing);
   const closePaymentModal = useStore((state) => state.closePaymentModal);
   const markOrderAsPaid = useStore((state) => state.markOrderAsPaid);
-  const markActiveModalAsPaid = useStore((state) => state.markActiveModalAsPaid);
 
   if (paymentModalOrderId === null) return null;
 
@@ -71,11 +68,7 @@ export const PaymentModal: React.FC = () => {
   if (!order) return null;
 
   const handleSelectPaymentMethod = (methodName: string) => {
-    if (activeModalOrderId === order.id && isModalEditing) {
-      markActiveModalAsPaid(methodName);
-    } else {
-      markOrderAsPaid(order.id, methodName);
-    }
+    markOrderAsPaid(order.id, methodName);
   };
 
   return (
