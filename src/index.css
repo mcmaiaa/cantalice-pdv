@@ -1,4 +1,4 @@
-@import './assets/fontawesome.css';
+/* Font Awesome 6 carregado via @fortawesome/fontawesome-free em main.tsx */
 
 @tailwind base;
 @tailwind components;

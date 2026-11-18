@@ -3,7 +3,7 @@ import { useStore } from '../store';
 import { formatBRL } from '../utils/formatters';
 import { FixedProduct, NewProductPayload } from '../types';
 
-const ADMIN_PIN = '0805';
+const ADMIN_PIN = '0304';
 
 const AVAILABLE_ICONS = [
   { icon: 'fa-glass-water', label: 'Copo / Água' },
