@@ -24,6 +24,8 @@ import {
   FIXED_PRODUCTS_CATALOG
 } from './config/catalog';
 import { scaleSerialService } from './services/scaleSerialService';
+
+let scaleListenersInitialized = false;
 import {
   removeOrderFromGoogleSheet,
   sendOrderToGoogleSheet,
@@ -104,9 +106,14 @@ interface AppStore {
   isPhysicalScaleActive: boolean;
   isWeightStable: boolean;
   scaleErrorMessage: string | null;
+  scaleBaudRate: number;
+  scaleBytesReceived: number;
+  scaleLastRawFrame: string;
   connectPhysicalScale: () => Promise<boolean>;
   disconnectPhysicalScale: () => Promise<void>;
   setPhysicalWeight: (reading: ScaleReading) => void;
+  setScaleBaudRate: (baudRate: number) => Promise<void>;
+  sendScaleEnq: () => Promise<void>;
   initPhysicalScaleAutoConnect: () => Promise<void>;
 
   // Tela 3: Modal de Detalhes e Edição
@@ -272,34 +279,59 @@ export const useStore = create<AppStore>()(
       isPhysicalScaleActive: false,
       isWeightStable: true,
       scaleErrorMessage: null,
+      scaleBaudRate: 2400,
+      scaleBytesReceived: 0,
+      scaleLastRawFrame: '',
 
       initPhysicalScaleAutoConnect: async () => {
-        // Registra listeners de stream e status da balança serial
-        scaleSerialService.onStatusChange((status, errorMsg) => {
-          const isConnected = status === 'CONNECTED';
-          set({
-            scaleConnectionStatus: status,
-            isPhysicalScaleActive: isConnected,
-            scaleErrorMessage: errorMsg || null,
-            // Quando conectada aguarda primeira leitura estável; quando desconectada considera estável para digitação manual
-            isWeightStable: !isConnected
+        if (!scaleListenersInitialized) {
+          scaleListenersInitialized = true;
+
+          scaleSerialService.onStatusChange((status, errorMsg) => {
+            const isConnected = status === 'CONNECTED';
+            set({
+              scaleConnectionStatus: status,
+              isPhysicalScaleActive: isConnected,
+              scaleErrorMessage: errorMsg || null,
+              // Quando conectada aguarda primeira leitura estável; quando desconectada considera estável para digitação manual
+              isWeightStable: !isConnected
+            });
+
+            if (isConnected) {
+              get().addToast('Balança USB conectada com sucesso!', 'success');
+            } else if (status === 'DISCONNECTED' && errorMsg) {
+              get().addToast(errorMsg, 'warning');
+            }
           });
 
-          if (isConnected) {
-            get().addToast('Balança USB conectada com sucesso!', 'success');
-          } else if (status === 'DISCONNECTED' && errorMsg) {
-            get().addToast(errorMsg, 'warning');
-          }
-        });
+          scaleSerialService.onReading((reading) => {
+            get().setPhysicalWeight(reading);
+          });
 
-        scaleSerialService.onReading((reading) => {
-          get().setPhysicalWeight(reading);
-        });
+          scaleSerialService.onDiagnostic((info) => {
+            set({
+              scaleBytesReceived: info.bytesReceived,
+              scaleLastRawFrame: info.lastRawFrame
+            });
+          });
+        }
 
+        await scaleSerialService.setBaudRate(2400);
         await scaleSerialService.initAutoConnect();
       },
 
+      setScaleBaudRate: async (baudRate) => {
+        set({ scaleBaudRate: baudRate });
+        await scaleSerialService.setBaudRate(baudRate);
+        get().addToast(`Velocidade da balança alterada para ${baudRate} bps.`, 'success');
+      },
+
+      sendScaleEnq: async () => {
+        await scaleSerialService.sendEnq();
+      },
+
       connectPhysicalScale: async () => {
+        await scaleSerialService.setBaudRate(2400);
         return await scaleSerialService.requestAndConnect();
       },
 
@@ -309,7 +341,9 @@ export const useStore = create<AppStore>()(
           isPhysicalScaleActive: false,
           isWeightStable: true,
           scaleConnectionStatus: 'DISCONNECTED',
-          scaleErrorMessage: null
+          scaleErrorMessage: null,
+          scaleBytesReceived: 0,
+          scaleLastRawFrame: ''
         });
         get().addToast('Balança USB desconectada. Modo manual ativo.', 'warning');
       },
@@ -340,17 +374,13 @@ export const useStore = create<AppStore>()(
         }
       },
       addSelfServiceToComanda: () => {
-        const { simulatedWeightGrams, currentPricePerKg, isPhysicalScaleActive, isWeightStable } = get();
+        const { simulatedWeightGrams, currentPricePerKg } = get();
         if (simulatedWeightGrams <= 0) {
           get().addToast('Informe o peso do açaí para adicionar à comanda.', 'warning');
           return;
         }
         if (currentPricePerKg <= 0) {
           get().addToast('Preço do quilo inválido.', 'warning');
-          return;
-        }
-        if (isPhysicalScaleActive && !isWeightStable) {
-          get().addToast('Aguarde a estabilização da balança para registrar o peso.', 'warning');
           return;
         }
 

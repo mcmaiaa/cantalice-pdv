@@ -17,6 +17,11 @@ export interface SerialPort {
   writable: WritableStream<Uint8Array> | null;
   open(options: SerialPortOptions): Promise<void>;
   close(): Promise<void>;
+  setSignals?(signals: {
+    dataTerminalReady?: boolean;
+    requestToSend?: boolean;
+    break?: boolean;
+  }): Promise<void>;
   forget?(): Promise<void>;
 }
 
@@ -25,7 +30,9 @@ export interface SerialEvent extends Event {
 }
 
 export interface Serial {
-  requestPort(options?: { filters?: Array<{ usbVendorId?: number; usbProductId?: number }> }): Promise<SerialPort>;
+  requestPort(options?: {
+    filters?: Array<{ usbVendorId?: number; usbProductId?: number }>;
+  }): Promise<SerialPort>;
   getPorts(): Promise<SerialPort[]>;
   addEventListener(type: string, listener: EventListenerOrEventListenerObject): void;
   removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void;
@@ -37,37 +44,45 @@ declare global {
   }
 }
 
+export interface ScaleDiagnosticInfo {
+  bytesReceived: number;
+  lastRawFrame: string;
+}
+
 type ReadingCallback = (reading: ScaleReading) => void;
 type StatusCallback = (status: ScaleConnectionStatus, errorMsg?: string) => void;
+type DiagnosticCallback = (info: ScaleDiagnosticInfo) => void;
+
+const ENQ_BYTE = new Uint8Array([0x05]);
 
 class ScaleSerialService {
   private port: SerialPort | null = null;
   private reader: ReadableStreamDefaultReader<string> | null = null;
   private readableStreamClosed: Promise<void> | null = null;
   private isReading = false;
+  private isConnecting = false;
   private status: ScaleConnectionStatus = 'DISCONNECTED';
   private buffer = '';
+  private baudRate = 2400;
 
-  // Histórico de leituras para aferição de estabilidade temporal quando o protocolo não envia flag explícita
-  private recentWeights: number[] = [];
+  // Diagnóstico e polling ENQ automático
+  private bytesReceived = 0;
+  private lastRawFrame = '';
+  private lastDataTimestamp = 0;
+  private enqIntervalId: ReturnType<typeof setInterval> | null = null;
 
   private readingCallbacks: Set<ReadingCallback> = new Set();
   private statusCallbacks: Set<StatusCallback> = new Set();
+  private diagnosticCallbacks: Set<DiagnosticCallback> = new Set();
 
   constructor() {
     this.setupHardwareEventListeners();
   }
 
-  /**
-   * Verifica se o navegador atual suporta a Web Serial API
-   */
   public isSupported(): boolean {
     return typeof navigator !== 'undefined' && 'serial' in navigator && !!navigator.serial;
   }
 
-  /**
-   * Registra listener para desconexão física de cabo USB
-   */
   private setupHardwareEventListeners() {
     if (!this.isSupported() || !navigator.serial) return;
 
@@ -84,6 +99,21 @@ class ScaleSerialService {
     return this.status;
   }
 
+  public getBaudRate(): number {
+    return this.baudRate;
+  }
+
+  public async setBaudRate(newBaudRate: number): Promise<void> {
+    this.baudRate = newBaudRate;
+    // Se já estiver conectado, reconecta na mesma porta com o novo baud rate
+    if (this.port && this.status === 'CONNECTED') {
+      const currentPort = this.port;
+      this.isReading = false;
+      await this.cleanupResources();
+      await this.connectWithPort(currentPort);
+    }
+  }
+
   public onReading(callback: ReadingCallback): () => void {
     this.readingCallbacks.add(callback);
     return () => this.readingCallbacks.delete(callback);
@@ -92,6 +122,11 @@ class ScaleSerialService {
   public onStatusChange(callback: StatusCallback): () => void {
     this.statusCallbacks.add(callback);
     return () => this.statusCallbacks.delete(callback);
+  }
+
+  public onDiagnostic(callback: DiagnosticCallback): () => void {
+    this.diagnosticCallbacks.add(callback);
+    return () => this.diagnosticCallbacks.delete(callback);
   }
 
   private setStatus(newStatus: ScaleConnectionStatus, errorMsg?: string) {
@@ -103,6 +138,14 @@ class ScaleSerialService {
     this.readingCallbacks.forEach((cb) => cb(reading));
   }
 
+  private dispatchDiagnostic() {
+    const info: ScaleDiagnosticInfo = {
+      bytesReceived: this.bytesReceived,
+      lastRawFrame: this.lastRawFrame
+    };
+    this.diagnosticCallbacks.forEach((cb) => cb(info));
+  }
+
   /**
    * Tenta auto-reconexão silenciosa com portas previamente autorizadas pelo usuário
    */
@@ -112,11 +155,14 @@ class ScaleSerialService {
       return false;
     }
 
+    if (this.isConnecting || this.status === 'CONNECTED') {
+      return this.status === 'CONNECTED';
+    }
+
     try {
       const ports = await navigator.serial.getPorts();
-      if (ports.length > 0 && !this.port) {
-        await this.connectWithPort(ports[0]);
-        return true;
+      if (ports.length > 0 && !this.port && !this.isConnecting) {
+        return await this.connectWithPort(ports[0]);
       }
     } catch (err) {
       console.warn('Auto-reconexão com balança serial não pôde ser concluída:', err);
@@ -135,13 +181,16 @@ class ScaleSerialService {
       return false;
     }
 
+    if (this.isConnecting) {
+      return false;
+    }
+
     try {
       this.setStatus('CONNECTING');
       const selectedPort = await navigator.serial.requestPort();
       return await this.connectWithPort(selectedPort);
     } catch (error: any) {
       if (error?.name === 'NotFoundError') {
-        // Usuário cancelou a seleção da porta
         this.setStatus('DISCONNECTED');
         return false;
       }
@@ -155,18 +204,63 @@ class ScaleSerialService {
    * Abre a porta serial selecionada e inicia o loop contínuo de leitura
    */
   private async connectWithPort(targetPort: SerialPort): Promise<boolean> {
-    try {
-      this.port = targetPort;
+    if (this.isConnecting) return false;
+    if (this.port === targetPort && this.status === 'CONNECTED' && this.isReading) {
+      return true;
+    }
 
-      // Configuração padrão da indústria para Toledo P03 / UPX EA-20: 9600 8N1
-      await this.port.open({
-        baudRate: 9600,
-        dataBits: 8,
-        stopBits: 1,
-        parity: 'none'
-      });
+    this.isConnecting = true;
+    try {
+      if (this.port && this.port !== targetPort) {
+        this.isReading = false;
+        await this.cleanupResources();
+      }
+
+      this.port = targetPort;
+      this.bytesReceived = 0;
+      this.lastRawFrame = '';
+      this.lastDataTimestamp = 0;
+      this.dispatchDiagnostic();
+
+      // Se a porta já estiver aberta (ex: HMR ou reconexão), tenta fechar antes para aplicar o baudRate atual
+      if (this.port.readable && !this.port.readable.locked) {
+        try {
+          await this.port.close();
+        } catch {
+          // Ignora caso não seja possível fechar agora
+        }
+      }
+
+      try {
+        await this.port.open({
+          baudRate: this.baudRate,
+          dataBits: 8,
+          stopBits: 1,
+          parity: 'none'
+        });
+      } catch (openErr: any) {
+        const isAlreadyOpen =
+          openErr?.name === 'InvalidStateError' ||
+          String(openErr?.message || '').toLowerCase().includes('already open');
+
+        if (isAlreadyOpen && this.port.readable && !this.port.readable.locked) {
+          // Porta já está aberta e livre para leitura: segue diretamente para leitura
+        } else if (isAlreadyOpen) {
+          throw new Error('A porta serial já está aberta em uso. Recarregue a página (F5) ou reconecte o cabo USB.');
+        } else {
+          throw openErr;
+        }
+      }
+
+      // Ativa sinais DTR/RTS exigidos por diversos adaptadores USB-Serial (CH340/FTDI/PL2303)
+      try {
+        await this.port.setSignals?.({ dataTerminalReady: true, requestToSend: true });
+      } catch {
+        // Alguns drivers ignoram setSignals; segue normalmente
+      }
 
       this.setStatus('CONNECTED');
+      this.startEnqPolling();
       this.startReadingLoop();
       return true;
     } catch (err: any) {
@@ -175,21 +269,62 @@ class ScaleSerialService {
       await this.cleanupResources();
       this.setStatus('ERROR', msg);
       return false;
+    } finally {
+      this.isConnecting = false;
     }
   }
 
   /**
-   * Loop contínuo de leitura com TextDecoderStream e isolamento de frames Toledo P03/UPX
+   * Envia comando ENQ (0x05) para balanças configuradas em modo sob demanda (Toledo/Filizola/UPX)
+   */
+  public async sendEnq(): Promise<void> {
+    if (!this.port?.writable || this.port.writable.locked) return;
+    const writer = this.port.writable.getWriter();
+    try {
+      await writer.write(ENQ_BYTE);
+    } catch {
+      // Ignora falha pontual de escrita
+    } finally {
+      try {
+        writer.releaseLock();
+      } catch {
+        // Ignora
+      }
+    }
+  }
+
+  private startEnqPolling() {
+    this.stopEnqPolling();
+    // Se a balança não enviar dados continuamente em 700ms, dispara ENQ (0x05) a cada 350ms
+    this.enqIntervalId = setInterval(() => {
+      if (!this.isReading || this.status !== 'CONNECTED') return;
+      const elapsedSinceLastData = Date.now() - this.lastDataTimestamp;
+      if (this.lastDataTimestamp === 0 || elapsedSinceLastData > 700) {
+        this.sendEnq();
+      }
+    }, 350);
+  }
+
+  private stopEnqPolling() {
+    if (this.enqIntervalId) {
+      clearInterval(this.enqIntervalId);
+      this.enqIntervalId = null;
+    }
+  }
+
+  /**
+   * Loop contínuo de leitura com TextDecoderStream e isolamento de frames
    */
   private async startReadingLoop() {
     if (!this.port || !this.port.readable) return;
 
     this.isReading = true;
     this.buffer = '';
-    this.recentWeights = [];
 
     const textDecoder = new TextDecoderStream();
-    this.readableStreamClosed = (this.port.readable as ReadableStream<BufferSource>).pipeTo(textDecoder.writable);
+    this.readableStreamClosed = (this.port.readable as ReadableStream<BufferSource>).pipeTo(
+      textDecoder.writable
+    );
     this.reader = textDecoder.readable.getReader();
 
     try {
@@ -203,7 +338,6 @@ class ScaleSerialService {
         }
       }
     } catch (err: any) {
-      // Se não foi cancelamento intencional, relata o erro
       if (this.isReading) {
         console.warn('Erro durante leitura do stream serial:', err);
         this.handlePortDisconnect('Comunicação com a balança foi interrompida.');
@@ -213,60 +347,83 @@ class ScaleSerialService {
     }
   }
 
+  private formatRawForDiagnostic(raw: string): string {
+    return raw
+      .replace(/\x02/g, '<STX>')
+      .replace(/\x03/g, '<ETX>')
+      .replace(/\r/g, '<CR>')
+      .replace(/\n/g, '<LF>')
+      .slice(0, 60);
+  }
+
   /**
-   * Processa pedaços de texto recebidos da balança e segmenta frames por STX/ETX
+   * Processa pedaços de texto recebidos da balança e segmenta frames por STX/ETX ou CR/LF
    */
   private processIncomingChunk(chunk: string) {
+    this.bytesReceived += chunk.length;
+    this.lastDataTimestamp = Date.now();
     this.buffer += chunk;
 
-    // Proteção contra estouro de buffer se a balança estiver emitindo ruído sem delimitadores
     if (this.buffer.length > 512) {
       this.buffer = this.buffer.slice(-128);
     }
 
-    // Procura por pacotes delimitados por STX (\x02) e ETX (\x03) ou STX e \r/\n
+    // 1. Tenta extrair pacotes delimitados por STX (\x02) -> ETX (\x03) / CR / LF
     let stxIndex = this.buffer.indexOf('\x02');
-
     while (stxIndex !== -1) {
-      // Descarta qualquer resíduo antes do STX
       if (stxIndex > 0) {
         this.buffer = this.buffer.slice(stxIndex);
         stxIndex = 0;
       }
 
-      // Procura fim do pacote: ETX (\x03), \r ou \n
       let endIndex = this.buffer.indexOf('\x03', 1);
       if (endIndex === -1) {
-        const crIndex = this.buffer.indexOf('\r', 1);
-        const lfIndex = this.buffer.indexOf('\n', 1);
-        if (crIndex !== -1 && (lfIndex === -1 || crIndex < lfIndex)) {
-          endIndex = crIndex;
-        } else if (lfIndex !== -1) {
-          endIndex = lfIndex;
-        }
+        endIndex = this.findLineBreakIndex(this.buffer, 1);
       }
 
       if (endIndex === -1) {
-        // Pacote ainda não está completo no buffer, aguarda mais dados
         break;
       }
 
       const frame = this.buffer.slice(1, endIndex);
       this.buffer = this.buffer.slice(endIndex + 1);
 
+      this.lastRawFrame = this.formatRawForDiagnostic(frame);
+      this.dispatchDiagnostic();
       this.parseToledoP03Frame(frame);
 
       stxIndex = this.buffer.indexOf('\x02');
     }
+
+    // 2. Fallback para balanças que enviam linhas simples terminadas em \r ou \n sem STX (\x02)
+    if (this.buffer.indexOf('\x02') === -1) {
+      let lineEnd = this.findLineBreakIndex(this.buffer, 0);
+      while (lineEnd !== -1) {
+        const line = this.buffer.slice(0, lineEnd);
+        this.buffer = this.buffer.slice(lineEnd + 1);
+
+        if (line.trim().length > 0) {
+          this.lastRawFrame = this.formatRawForDiagnostic(line);
+          this.dispatchDiagnostic();
+          this.parseToledoP03Frame(line);
+        }
+
+        lineEnd = this.findLineBreakIndex(this.buffer, 0);
+      }
+    }
+  }
+
+  private findLineBreakIndex(text: string, fromIndex: number): number {
+    const crIndex = text.indexOf('\r', fromIndex);
+    const lfIndex = text.indexOf('\n', fromIndex);
+    if (crIndex !== -1 && (lfIndex === -1 || crIndex < lfIndex)) {
+      return crIndex;
+    }
+    return lfIndex;
   }
 
   /**
-   * Parser estrito do protocolo Toledo P03 / UPX EA-20
-   * Formatos comuns:
-   *  - "00350" (5 dígitos inteiros: 00350 = 350g, 01250 = 1250g)
-   *  - "00.350" (com ponto decimal: 0.350 kg = 350g)
-   *  - "S 00350" ou "I 00350" (com indicador de estabilidade 'S' estável / 'I' instável)
-   *  - "N 00350" (peso líquido) / "B 00350" (peso bruto)
+   * Parser flexível para protocolos Toledo P03 / UPX EA-20 / Filizola / Urano / Elgin
    */
   private parseToledoP03Frame(rawFrame: string) {
     const trimmed = rawFrame.trim();
@@ -274,51 +431,46 @@ class ScaleSerialService {
 
     // 1. Detecção de flag de estabilidade explícita do protocolo
     let explicitStable: boolean | null = null;
-    if (trimmed.includes('I') || trimmed.includes('O')) {
-      explicitStable = false; // Instável / Oscilando
-    } else if (trimmed.includes('S')) {
-      explicitStable = true;  // Estável
+    if (
+      trimmed.startsWith('US') ||
+      trimmed.includes(',US') ||
+      trimmed.includes('OL') ||
+      /\b[IO]\b/.test(trimmed) ||
+      trimmed.startsWith('I')
+    ) {
+      explicitStable = false;
+    } else if (
+      trimmed.startsWith('ST') ||
+      trimmed.includes(',ST') ||
+      /\bS\b/.test(trimmed) ||
+      trimmed.startsWith('S')
+    ) {
+      explicitStable = true;
     }
 
     // 2. Detecção de tara
     const hasTare = trimmed.includes('N') || trimmed.includes('T');
 
-    // 3. Extração numérica do peso
-    // Busca sequência de dígitos com ou sem ponto decimal
-    const match = trimmed.match(/(\d+\.?\d*)/);
+    // 3. Extração numérica do peso (aceita ponto ou vírgula decimal)
+    const match = trimmed.match(/(\d+[.,]?\d*)/);
     if (!match) return;
 
-    const numStr = match[1];
+    const numStr = match[1].replace(',', '.');
     let grams = 0;
 
     if (numStr.includes('.')) {
-      // Se veio em kg com ponto decimal (ex: "0.350")
       grams = Math.round(parseFloat(numStr) * 1000);
-    } else if (numStr.length >= 5) {
-      // Padrão Toledo P03 (5 dígitos com 3 casas decimais implícitas: "00350" -> 350g)
-      grams = parseInt(numStr, 10);
     } else {
       grams = parseInt(numStr, 10);
     }
 
+    if (Number.isNaN(grams)) return;
+
     // Sanitização e limites de balança comercial de balcão (0 a 30kg)
     grams = Math.max(0, Math.min(30000, grams));
 
-    // 4. Aferição de estabilidade temporal (caso a balança não envie flag 'S'/'I')
-    this.recentWeights.push(grams);
-    if (this.recentWeights.length > 5) {
-      this.recentWeights.shift();
-    }
-
-    let isStable = explicitStable !== null ? explicitStable : false;
-    if (explicitStable === null) {
-      // Considera estável se as últimas 4 leituras forem idênticas (ou variação <= 2g)
-      if (this.recentWeights.length >= 4) {
-        const min = Math.min(...this.recentWeights);
-        const max = Math.max(...this.recentWeights);
-        isStable = max - min <= 2;
-      }
-    }
+    // 4. Estabilidade: se o protocolo não enviar flag explícita, considera estável imediatamente
+    const isStable = explicitStable !== null ? explicitStable : true;
 
     this.dispatchReading({
       weightGrams: grams,
@@ -333,11 +485,14 @@ class ScaleSerialService {
    */
   public async disconnect(): Promise<void> {
     this.isReading = false;
+    this.stopEnqPolling();
     await this.cleanupResources();
     this.setStatus('DISCONNECTED');
   }
 
   private async cleanupResources() {
+    this.stopEnqPolling();
+
     if (this.reader) {
       try {
         await this.reader.cancel();
@@ -372,6 +527,7 @@ class ScaleSerialService {
   }
 
   private handlePortDisconnect(message: string) {
+    this.isReading = false;
     this.cleanupResources().then(() => {
       this.setStatus('DISCONNECTED', message);
     });

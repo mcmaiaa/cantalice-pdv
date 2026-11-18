@@ -18,6 +18,7 @@ export const ScaleSimulator: React.FC = () => {
   const initPhysicalScaleAutoConnect = useStore((state) => state.initPhysicalScaleAutoConnect);
 
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isScaleBarMinimized, setIsScaleBarMinimized] = useState(false);
 
   // Tenta auto-reconexão com portas seriais já autorizadas na montagem
   useEffect(() => {
@@ -38,7 +39,7 @@ export const ScaleSimulator: React.FC = () => {
   };
 
   const hasWeight = simulatedWeightGrams > 0;
-  const isReadyToAdd = hasWeight && (!isPhysicalScaleActive || isWeightStable);
+  const isReadyToAdd = hasWeight;
   const calculatedValue = calculateSelfServiceValue(simulatedWeightGrams, currentPricePerKg);
   const weightKgFormatted = (simulatedWeightGrams / 1000).toLocaleString('pt-BR', {
     minimumFractionDigits: 3,
@@ -87,72 +88,112 @@ export const ScaleSimulator: React.FC = () => {
         </div>
       </div>
 
-      {/* Barra de Conexão com a Balança USB */}
-      <div className="bg-acai-950/50 border border-acai-600/40 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          {scaleConnectionStatus === 'CONNECTED' ? (
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Balança Conectada (USB)
-              </span>
-              {isWeightStable ? (
-                <span className="text-xs font-mono font-bold text-emerald-300 flex items-center gap-1">
-                  <i className="fa-solid fa-circle-check text-[11px]"></i>
-                  Estável
-                </span>
-              ) : (
-                <span className="text-xs font-mono font-bold text-amber-300 animate-pulse flex items-center gap-1">
-                  <i className="fa-solid fa-arrows-rotate animate-spin text-[11px]"></i>
-                  Oscilando...
-                </span>
-              )}
-            </div>
-          ) : scaleConnectionStatus === 'CONNECTING' || isConnecting ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-              <i className="fa-solid fa-spinner animate-spin"></i>
-              Conectando via USB...
-            </span>
-          ) : scaleConnectionStatus === 'UNSUPPORTED' ? (
+      {/* Barra de Conexão com a Balança USB (Minimizável) */}
+      {isScaleBarMinimized ? (
+        <div className="bg-acai-950/40 border border-acai-600/30 rounded-2xl px-4 py-2 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-acai-200">
             <span
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-gray-300 border border-white/10"
-              title="Este navegador não suporta a Web Serial API. Para conectar balanças USB, utilize o Google Chrome ou Microsoft Edge."
-            >
-              <i className="fa-solid fa-circle-info text-amber-300"></i>
-              Modo Manual (Navegador sem suporte a Web Serial)
+              className={`w-2 h-2 rounded-full ${
+                scaleConnectionStatus === 'CONNECTED'
+                  ? 'bg-emerald-400 animate-pulse'
+                  : 'bg-amber-400'
+              }`}
+            ></span>
+            <span>
+              {scaleConnectionStatus === 'CONNECTED'
+                ? 'Balança USB Conectada'
+                : 'Balança USB (Modo Manual)'}
             </span>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-white/10 text-acai-200 border border-white/15">
-                <i className="fa-solid fa-keyboard text-amber-300"></i>
-                Modo Manual
-              </span>
-              {scaleErrorMessage && (
-                <span className="text-xs text-amber-300 truncate max-w-xs" title={scaleErrorMessage}>
-                  {scaleErrorMessage}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Botão de Conectar / Desconectar Balança USB */}
-        {scaleConnectionStatus !== 'UNSUPPORTED' && (
+          </div>
           <button
             type="button"
-            onClick={handleToggleConnection}
-            disabled={isConnecting}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow-sm ${
-              isPhysicalScaleActive
-                ? 'bg-rose-900/60 hover:bg-rose-800 text-rose-200 border border-rose-500/40'
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 active:scale-95'
-            }`}
+            onClick={() => setIsScaleBarMinimized(false)}
+            className="text-xs text-acai-200 hover:text-white flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-white/10 transition cursor-pointer"
+            title="Expandir controles da balança"
           >
-            <i className={`fa-solid ${isPhysicalScaleActive ? 'fa-power-off' : 'fa-plug'}`}></i>
-            <span>{isPhysicalScaleActive ? 'Desconectar Balança' : 'Conectar Balança USB'}</span>
+            <span>Expandir</span>
+            <i className="fa-solid fa-chevron-down text-[10px]"></i>
           </button>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="bg-acai-950/50 border border-acai-600/40 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            {scaleConnectionStatus === 'CONNECTED' ? (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  Balança Conectada (USB)
+                </span>
+                {isWeightStable ? (
+                  <span className="text-xs font-mono font-bold text-emerald-300 flex items-center gap-1">
+                    <i className="fa-solid fa-circle-check text-[11px]"></i>
+                    Estável
+                  </span>
+                ) : (
+                  <span className="text-xs font-mono font-bold text-amber-300 animate-pulse flex items-center gap-1">
+                    <i className="fa-solid fa-arrows-rotate animate-spin text-[11px]"></i>
+                    Oscilando...
+                  </span>
+                )}
+              </div>
+            ) : scaleConnectionStatus === 'CONNECTING' || isConnecting ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                <i className="fa-solid fa-spinner animate-spin"></i>
+                Conectando via USB...
+              </span>
+            ) : scaleConnectionStatus === 'UNSUPPORTED' ? (
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-gray-300 border border-white/10"
+                title="Este navegador não suporta a Web Serial API. Para conectar balanças USB, utilize o Google Chrome ou Microsoft Edge."
+              >
+                <i className="fa-solid fa-circle-info text-amber-300"></i>
+                Modo Manual (Navegador sem suporte a Web Serial)
+              </span>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-white/10 text-acai-200 border border-white/15">
+                  <i className="fa-solid fa-keyboard text-amber-300"></i>
+                  Modo Manual
+                </span>
+                {scaleErrorMessage && (
+                  <span className="text-xs text-amber-300 truncate max-w-xs" title={scaleErrorMessage}>
+                    {scaleErrorMessage}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Botão de Conectar / Desconectar Balança USB */}
+            {scaleConnectionStatus !== 'UNSUPPORTED' && (
+              <button
+                type="button"
+                onClick={handleToggleConnection}
+                disabled={isConnecting}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow-sm ${
+                  isPhysicalScaleActive
+                    ? 'bg-rose-900/60 hover:bg-rose-800 text-rose-200 border border-rose-500/40'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 active:scale-95'
+                }`}
+              >
+                <i className={`fa-solid ${isPhysicalScaleActive ? 'fa-power-off' : 'fa-plug'}`}></i>
+                <span>{isPhysicalScaleActive ? 'Desconectar Balança' : 'Conectar Balança USB'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsScaleBarMinimized(true)}
+              className="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/15 text-acai-200 hover:text-white flex items-center justify-center transition cursor-pointer border border-white/10"
+              title="Minimizar barra da balança"
+              aria-label="Minimizar barra da balança"
+            >
+              <i className="fa-solid fa-chevron-up text-xs"></i>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Visor Digital LCD */}
       <div className="w-full lcd-screen rounded-2xl p-5 border border-slate-700 shadow-inner">
@@ -195,7 +236,7 @@ export const ScaleSimulator: React.FC = () => {
       </div>
 
       {/* Entrada Manual de Peso (Somente quando a balança física estiver desconectada) */}
-      {!isPhysicalScaleActive ? (
+      {!isPhysicalScaleActive && (
         <div className="bg-acai-950/40 border border-acai-600/40 rounded-2xl p-4 space-y-2.5">
           <label htmlFor="manual-weight-input" className="text-sm font-extrabold text-white flex items-center justify-between">
             <span className="flex items-center gap-2">
@@ -233,13 +274,6 @@ export const ScaleSimulator: React.FC = () => {
             </span>
           </div>
         </div>
-      ) : (
-        <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-2xl p-3 flex items-center gap-2.5 text-xs text-emerald-200">
-          <i className="fa-solid fa-satellite-dish text-emerald-400 text-sm"></i>
-          <span>
-            Leitura contínua ativa via cabo USB. O peso é capturado e atualizado automaticamente pela balança.
-          </span>
-        </div>
       )}
 
       {/* Botão de Adicionar à Comanda */}
@@ -250,18 +284,12 @@ export const ScaleSimulator: React.FC = () => {
         className={`w-full py-4 px-5 rounded-2xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-lg ${
           !hasWeight
             ? 'bg-gray-800/80 text-gray-500 cursor-not-allowed border border-gray-700/60 shadow-none'
-            : isPhysicalScaleActive && !isWeightStable
-            ? 'bg-amber-600/80 text-amber-100 cursor-not-allowed border border-amber-500/40 animate-pulse'
             : 'bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-acai-950 cursor-pointer shadow-amber-400/20'
         }`}
       >
         <i
           className={`fa-solid ${
-            !hasWeight
-              ? 'fa-scale-balanced'
-              : isPhysicalScaleActive && !isWeightStable
-              ? 'fa-arrows-rotate animate-spin'
-              : 'fa-cart-plus text-lg'
+            !hasWeight ? 'fa-scale-balanced' : 'fa-cart-plus text-lg'
           }`}
         ></i>
         <span>
@@ -269,8 +297,6 @@ export const ScaleSimulator: React.FC = () => {
             ? isPhysicalScaleActive
               ? 'Coloque o produto na balança...'
               : 'Digite o peso em gramas...'
-            : isPhysicalScaleActive && !isWeightStable
-            ? 'Aguardando estabilização da balança...'
             : `Adicionar à comanda (${simulatedWeightGrams}g)`}
         </span>
       </button>
