@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DesktopStorage } from '../electron/storage';
+import { NativeSerialBridge } from '../electron/nativeSerial';
 import {
   appStateStorage,
   resetPersistentStorageCache,
@@ -278,5 +279,24 @@ describe('Persistência Atômica Desktop (DesktopStorage) e Backup (.json)', () 
         (globalThis as { localStorage?: Storage }).localStorage = prevLocalStorage;
       }
     }
+  });
+
+  test('9. NativeSerialBridge lista portas, rejeita entrada insegura e trata porta inexistente sem travar', async () => {
+    const bridge = new NativeSerialBridge();
+
+    const ports = await bridge.listPorts();
+    assert.strictEqual(Array.isArray(ports), true, 'listPorts deve retornar um array');
+
+    const invalidResult = await bridge.connect('COM3; calc', 2400);
+    assert.strictEqual(invalidResult.ok, false, 'Nome de porta malicioso deve ser rejeitado');
+    assert.ok(invalidResult.error && invalidResult.error.length > 0);
+    assert.strictEqual(bridge.isConnected(), false);
+
+    const missingResult = await bridge.connect('COM255', 2400);
+    assert.strictEqual(missingResult.ok, false, 'Porta COM255 inexistente deve retornar falha controlada');
+    assert.ok(missingResult.error && missingResult.error.length > 0);
+    assert.strictEqual(bridge.isConnected(), false);
+
+    await bridge.disconnect();
   });
 });

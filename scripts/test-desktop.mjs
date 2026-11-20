@@ -95,6 +95,7 @@ async function runElectronPersistenceSmokeTest() {
     assert.strictEqual(writeResult.isSecureContext, true, 'app:// deve ser SecureContext');
     assert.strictEqual(writeResult.hasSerial, true, 'Web Serial API deve estar disponível no Electron');
     assert.strictEqual(writeResult.isDesktop, true, 'Bridge cantaliceDesktop deve estar ativa');
+    assert.strictEqual(writeResult.hasNativeSerial, true, 'Bridge serial nativa Windows deve estar ativa');
     assert.strictEqual(writeResult.hasOpenExternal, true, 'Bridge openExternalUrl deve estar ativa');
     assert.strictEqual(writeResult.hasUpdater, true, 'Bridge updater deve estar ativa');
 
