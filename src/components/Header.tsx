@@ -140,7 +140,7 @@ export const Header: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveView('NEW_ORDER')}
-                className="bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-acai-950 font-extrabold px-6 py-3.5 rounded-xl shadow-lg shadow-acai-950/30 flex items-center gap-2.5 text-base transition cursor-pointer"
+                className="bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-acai-950 font-extrabold px-7 py-3.5 rounded-xl shadow-lg shadow-amber-500/25 ring-2 ring-amber-200/60 flex items-center gap-2.5 text-base transition cursor-pointer"
               >
                 <i className="fa-solid fa-plus text-lg"></i>
                 <span>Novo pedido</span>
@@ -154,7 +154,7 @@ export const Header: React.FC = () => {
               <button
                 type="button"
                 onClick={requestLeaveComanda}
-                className="bg-white/10 hover:bg-white/20 text-white border border-white/15 px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition cursor-pointer"
+                className="bg-white/10 hover:bg-white/20 active:scale-[0.98] text-white border border-white/15 px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition cursor-pointer"
               >
                 <i className="fa-solid fa-arrow-left"></i>
                 <span>Voltar para pedidos</span>

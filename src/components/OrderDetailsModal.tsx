@@ -190,7 +190,7 @@ export const OrderDetailsModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => startEditingOrder(order.id)}
-                className="w-full bg-white hover:bg-acai-50 text-acai-800 border border-acai-300 font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
+                className="w-full bg-acai-50 hover:bg-acai-100 active:scale-[0.98] text-acai-900 border border-acai-300 font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
               >
                 <i className="fa-solid fa-pen-to-square"></i>
                 <span>Editar pedido</span>
@@ -200,7 +200,7 @@ export const OrderDetailsModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openPaymentModal(order.id)}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-md"
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-md"
                 >
                   <i className="fa-solid fa-cash-register"></i>
                   <span>Marcar como pago</span>
@@ -209,7 +209,7 @@ export const OrderDetailsModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleRevert}
-                  className="w-full bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
+                  className="w-full bg-red-50 hover:bg-red-600 active:scale-[0.98] text-red-700 hover:text-white border border-red-200 hover:border-red-600 font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
                   title="Reverter pagamento para pendente"
                 >
                   <i className="fa-solid fa-rotate-left"></i>
@@ -220,7 +220,7 @@ export const OrderDetailsModal: React.FC = () => {
               <button
                 type="button"
                 onClick={closeOrderModal}
-                className="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full bg-gray-100 hover:bg-gray-200 active:scale-[0.98] text-gray-700 border border-gray-200 font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <span>Fechar</span>
               </button>

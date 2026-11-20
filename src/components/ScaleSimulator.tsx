@@ -173,7 +173,7 @@ export const ScaleSimulator: React.FC = () => {
                 disabled={isConnecting}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow-sm ${
                   isPhysicalScaleActive
-                    ? 'bg-rose-900/60 hover:bg-rose-800 text-rose-200 border border-rose-500/40'
+                    ? 'bg-red-600/80 hover:bg-red-600 text-white border border-red-400/50 active:scale-95'
                     : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 active:scale-95'
                 }`}
               >
@@ -283,8 +283,8 @@ export const ScaleSimulator: React.FC = () => {
         onClick={addSelfServiceToComanda}
         className={`w-full py-4 px-5 rounded-2xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-lg ${
           !hasWeight
-            ? 'bg-gray-800/80 text-gray-500 cursor-not-allowed border border-gray-700/60 shadow-none'
-            : 'bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-acai-950 cursor-pointer shadow-amber-400/20'
+            ? 'bg-acai-950/60 text-acai-300/70 cursor-not-allowed border border-acai-500/30 shadow-none'
+            : 'bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-acai-950 cursor-pointer shadow-amber-400/25 ring-2 ring-amber-200/50'
         }`}
       >
         <i

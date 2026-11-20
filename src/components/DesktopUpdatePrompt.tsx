@@ -46,7 +46,7 @@ export const DesktopUpdatePrompt: React.FC = () => {
       openConfirmModal({
         title: 'Atualizar aplicativo agora?',
         message:
-          'Existe uma comanda em aberto neste momento. Se reiniciar para atualizar agora, os itens não finalizados da comanda atual serão perdidos. Deseja prosseguir mesmo assim?',
+          'Existe uma comanda em aberto neste momento. Se reiniciar para atualizar agora, os itens não salvos da comanda atual serão perdidos. Deseja prosseguir mesmo assim?',
         confirmText: 'Sim, atualizar agora',
         cancelText: 'Continuar comanda',
         variant: 'warning',

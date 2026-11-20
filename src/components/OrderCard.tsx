@@ -101,9 +101,9 @@ export const OrderCard: React.FC<OrderCardProps> = ({ order }) => {
               e.stopPropagation();
               openPaymentModal(order.id);
             }}
-            className="w-full bg-acai-800 hover:bg-acai-900 active:scale-[0.99] text-white font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+            className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
           >
-            <i className="fa-solid fa-cash-register text-amber-300"></i>
+            <i className="fa-solid fa-cash-register"></i>
             <span>Marcar como pago</span>
           </button>
         ) : (

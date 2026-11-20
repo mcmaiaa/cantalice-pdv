@@ -74,7 +74,7 @@ export const PwaUpdatePrompt: React.FC = () => {
       openConfirmModal({
         title: 'Atualizar aplicativo agora?',
         message:
-          'Existem alterações na comanda atual que ainda não foram finalizadas. Ao atualizar agora, a comanda atual será reiniciada. Deseja realmente prosseguir?',
+          'Existem alterações na comanda atual que ainda não foram salvas. Ao atualizar agora, a comanda atual será reiniciada. Deseja realmente prosseguir?',
         confirmText: 'Sim, atualizar',
         cancelText: 'Continuar comanda',
         variant: 'warning',

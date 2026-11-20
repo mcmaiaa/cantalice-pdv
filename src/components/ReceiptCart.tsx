@@ -135,7 +135,7 @@ export const ReceiptCart: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => removeComandaItem(item.uid)}
-                    className="w-7 h-7 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition cursor-pointer"
+                    className="w-7 h-7 rounded-lg text-red-500 hover:text-white hover:bg-red-600 flex items-center justify-center transition cursor-pointer"
                     title="Remover item"
                   >
                     <i className="fa-regular fa-trash-can text-xs"></i>
@@ -171,7 +171,7 @@ export const ReceiptCart: React.FC = () => {
                 type="button"
                 disabled={currentComandaItems.length === 0}
                 onClick={() => saveEditingOrder()}
-                className="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-emerald-600 hover:bg-emerald-700 text-white"
+                className="w-full py-4 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-lg shadow-emerald-600/25 active:scale-[0.98] cursor-pointer disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed disabled:shadow-none bg-emerald-600 hover:bg-emerald-700 text-white"
               >
                 <i className="fa-solid fa-floppy-disk"></i>
                 <span>Salvar alterações</span>
@@ -181,19 +181,19 @@ export const ReceiptCart: React.FC = () => {
                 type="button"
                 disabled={currentComandaItems.length === 0}
                 onClick={() => finalizeNewOrder()}
-                className="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-acai-700 hover:bg-acai-800 text-white"
+                className="w-full py-4 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-lg shadow-emerald-600/25 active:scale-[0.98] cursor-pointer disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed disabled:shadow-none bg-emerald-600 hover:bg-emerald-700 text-white"
               >
-                <i className="fa-solid fa-check-double"></i>
+                <i className="fa-solid fa-floppy-disk"></i>
                 <span>Salvar pedido</span>
               </button>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={currentComandaItems.length === 0}
                 onClick={handleClear}
-                className="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-red-700 hover:bg-red-50 border border-gray-200 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                className="py-2.5 px-3 rounded-xl font-bold text-xs bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 hover:border-red-600 transition active:scale-[0.98] cursor-pointer disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
               >
                 <i className="fa-regular fa-trash-can"></i>
                 <span>Limpar comanda</span>
@@ -202,7 +202,7 @@ export const ReceiptCart: React.FC = () => {
               <button
                 type="button"
                 onClick={requestLeaveComanda}
-                className="py-2.5 px-3 rounded-xl font-bold text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-200/70 border border-gray-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+                className="py-2.5 px-3 rounded-xl font-bold text-xs bg-white hover:bg-red-50 text-red-700 border border-red-200 hover:border-red-300 transition active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <i className="fa-solid fa-xmark"></i>
                 <span>{editingOrder ? 'Cancelar edição' : 'Cancelar pedido'}</span>

@@ -7,6 +7,7 @@ import { formatBRL } from '../utils/formatters';
 export const NewOrderView: React.FC = () => {
   const addFixedProductToComanda = useStore((state) => state.addFixedProductToComanda);
   const products = useStore((state) => state.products);
+  const currentComandaItems = useStore((state) => state.currentComandaItems);
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-[#F4F1F8]">
@@ -34,50 +35,69 @@ export const NewOrderView: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-              {products.map((prod) => (
-                <div
-                  key={prod.id}
-                  className="bg-white rounded-2xl p-4 border border-acai-100 shadow-sm hover:shadow-md hover:border-acai-300 transition flex flex-col justify-between gap-4"
-                >
-                  <div className="flex items-start gap-3.5">
-                    <div
-                      className={`w-12 h-12 rounded-2xl ${prod.colorClass} flex items-center justify-center shrink-0 text-xl shadow-inner`}
-                    >
-                      <i className={`fa-solid ${prod.icon}`}></i>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-gray-100 text-gray-600">
-                        {prod.badge}
-                      </span>
-                      <h4 className="font-extrabold text-gray-900 text-sm mt-1 leading-snug">
-                        {prod.name}
-                      </h4>
-                      <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">
-                        {prod.description}
-                      </p>
-                    </div>
-                  </div>
+              {products.map((prod) => {
+                const comandaItem = currentComandaItems.find(
+                  (i) => i.type === 'FIXED' && i.productId === prod.id
+                );
+                const qtyInComanda =
+                  comandaItem && comandaItem.type === 'FIXED' ? comandaItem.quantity : 0;
 
-                  <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-                    <div>
-                      <span className="text-[10px] uppercase text-gray-400 font-bold block">
-                        Preço fixo
-                      </span>
-                      <span className="text-lg font-extrabold font-mono text-acai-900">
-                        {formatBRL(prod.price)}
-                      </span>
+                return (
+                  <div
+                    key={prod.id}
+                    className={`bg-white rounded-2xl p-4 border shadow-sm hover:shadow-md transition flex flex-col justify-between gap-4 ${
+                      qtyInComanda > 0
+                        ? 'border-acai-400 ring-1 ring-acai-200'
+                        : 'border-acai-100 hover:border-acai-300'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <div
+                        className={`w-12 h-12 rounded-2xl ${prod.colorClass} flex items-center justify-center shrink-0 text-xl shadow-inner`}
+                      >
+                        <i className={`fa-solid ${prod.icon}`}></i>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-gray-100 text-gray-600">
+                            {prod.badge}
+                          </span>
+                          {qtyInComanda > 0 && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              {qtyInComanda}x na comanda
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="font-extrabold text-gray-900 text-sm mt-1 leading-snug">
+                          {prod.name}
+                        </h4>
+                        <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">
+                          {prod.description}
+                        </p>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => addFixedProductToComanda(prod.id)}
-                      className="bg-acai-100 hover:bg-acai-700 text-acai-900 hover:text-white font-extrabold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
-                    >
-                      <i className="fa-solid fa-plus"></i>
-                      <span>Adicionar</span>
-                    </button>
+
+                    <div className="flex items-center justify-between pt-3 border-t border-gray-100">
+                      <div>
+                        <span className="text-[10px] uppercase text-gray-400 font-bold block">
+                          Preço fixo
+                        </span>
+                        <span className="text-lg font-extrabold font-mono text-acai-900">
+                          {formatBRL(prod.price)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => addFixedProductToComanda(prod.id)}
+                        className="bg-acai-700 hover:bg-acai-800 active:scale-[0.97] text-white font-extrabold px-4 py-2.5 rounded-xl text-sm shadow-sm flex items-center gap-2 transition cursor-pointer"
+                      >
+                        <i className="fa-solid fa-cart-plus"></i>
+                        <span>Adicionar</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>

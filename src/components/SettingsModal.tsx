@@ -264,6 +264,7 @@ export const SettingsModal: React.FC = () => {
       const storeState = useStore.getState();
       const jsonContent = buildBackupJson({
         orders: storeState.orders,
+        closedSessions: storeState.closedSessions,
         nextOrderSequence: storeState.nextOrderSequence,
         currentPricePerKg: storeState.currentPricePerKg,
         products: storeState.products,
@@ -392,7 +393,7 @@ export const SettingsModal: React.FC = () => {
       openConfirmModal({
         title: 'Atualizar aplicativo agora?',
         message:
-          'Existe uma comanda em aberto neste momento. Se reiniciar agora, os itens não finalizados da comanda atual serão perdidos.',
+          'Existe uma comanda em aberto neste momento. Se reiniciar agora, os itens não salvos da comanda atual serão perdidos.',
         confirmText: 'Sim, atualizar agora',
         cancelText: 'Cancelar',
         variant: 'warning',
@@ -682,13 +683,13 @@ export const SettingsModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setIsEditingProduct(false)}
-                      className="px-4 py-2.5 rounded-xl border border-gray-300 font-bold text-xs text-gray-600 hover:bg-gray-100"
+                      className="px-4 py-2.5 rounded-xl border border-gray-300 font-bold text-xs text-gray-700 hover:bg-gray-100 transition cursor-pointer"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2.5 rounded-xl bg-acai-700 hover:bg-acai-800 text-white font-extrabold text-xs shadow flex items-center gap-1.5"
+                      className="px-5 py-2.5 rounded-xl bg-acai-700 hover:bg-acai-800 text-white font-extrabold text-xs shadow flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <i className="fa-solid fa-floppy-disk"></i>
                       <span>{editingProductId ? 'Salvar Alterações' : 'Cadastrar Produto'}</span>
@@ -773,7 +774,7 @@ export const SettingsModal: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleDeleteProduct(prod.id, prod.name)}
-                              className="w-8 h-8 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition cursor-pointer"
+                              className="w-8 h-8 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 flex items-center justify-center transition cursor-pointer"
                               title="Excluir produto"
                             >
                               <i className="fa-regular fa-trash-can text-xs"></i>

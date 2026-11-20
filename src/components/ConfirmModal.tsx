@@ -83,7 +83,7 @@ export const ConfirmModal: React.FC = () => {
           <button
             type="button"
             onClick={handleCancel}
-            className="w-full py-3 px-4 rounded-xl text-sm font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 border border-gray-200 transition cursor-pointer"
+            className="w-full py-3.5 px-4 rounded-xl text-sm font-bold text-gray-700 bg-white hover:bg-gray-100 active:scale-[0.98] border border-gray-300 transition cursor-pointer"
           >
             {cancelText}
           </button>
@@ -91,7 +91,7 @@ export const ConfirmModal: React.FC = () => {
           <button
             type="button"
             onClick={handleConfirm}
-            className={`w-full py-3 px-4 rounded-xl text-sm transition cursor-pointer shadow-md ${confirmBtnClass}`}
+            className={`w-full py-3.5 px-4 rounded-xl text-sm active:scale-[0.98] transition cursor-pointer shadow-md ${confirmBtnClass}`}
           >
             {confirmText}
           </button>
