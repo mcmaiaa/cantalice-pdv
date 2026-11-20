@@ -1,0 +1,58 @@
+name: Build & Release Desktop (Windows)
+
+on:
+  push:
+    branches:
+      - prod
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verificar versão para publicação
+        id: version_check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
+          $ver = $pkg.version
+          $tag = "v$ver"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0 -and "${{ github.event_name }}" -eq "push") {
+            "should_publish=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "A release $tag já existe. Incremente 'version' no package.json para publicar uma nova versão."
+          } else {
+            "should_publish=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
+      - name: Instalar dependências
+        if: steps.version_check.outputs.should_publish == 'true'
+        run: npm ci
+
+      - name: Executar testes automatizados
+        if: steps.version_check.outputs.should_publish == 'true'
+        run: npm test
+
+      - name: Gerar instalador e publicar Release no GitHub
+        if: steps.version_check.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run desktop:release
