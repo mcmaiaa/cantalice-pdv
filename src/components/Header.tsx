@@ -174,7 +174,7 @@ export const Header: React.FC = () => {
                 <p className="text-sm text-acai-200">
                   {editingOrder
                     ? 'Modifique a comanda usando a balança ou o cardápio'
-                    : 'Adicione os itens à comanda e finalize o pedido'}
+                    : 'Adicione os itens à comanda e salve o pedido'}
                 </p>
               </div>
             </div>

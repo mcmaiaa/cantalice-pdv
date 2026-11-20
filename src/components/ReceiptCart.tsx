@@ -184,7 +184,7 @@ export const ReceiptCart: React.FC = () => {
                 className="w-full py-3.5 px-5 rounded-xl font-extrabold text-base flex items-center justify-center gap-2.5 transition shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none bg-acai-700 hover:bg-acai-800 text-white"
               >
                 <i className="fa-solid fa-check-double"></i>
-                <span>Finalizar pedido</span>
+                <span>Salvar pedido</span>
               </button>
             )}
 
