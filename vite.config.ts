@@ -43,7 +43,7 @@ export default defineConfig({
   plugins: [react(), pwaPlugin()],
   server: {
     port: 3000,
-    open: true
+    open: process.env.ELECTRON_DEV !== '1'
   },
   preview: {
     port: 3000,

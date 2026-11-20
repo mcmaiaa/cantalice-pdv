@@ -1,0 +1,36 @@
+appId: br.com.cantalice.pdv
+productName: Acaiteria Cantalice PDV
+copyright: Copyright © 2026 Acaiteria Cantalice
+directories:
+  output: release
+  buildResources: electron/resources
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - electron/resources/icon.png
+  - package.json
+  - "!node_modules/**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: electron/resources/icon.png
+  artifactName: Acaiteria-Cantalice-PDV-Setup-${version}.${ext}
+publish:
+  - provider: github
+    owner: mcmaiaa
+    repo: cantalice-pdv
+    releaseType: release
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Acaiteria Cantalice PDV
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerLanguages:
+    - pt_BR
+  language: "1046"

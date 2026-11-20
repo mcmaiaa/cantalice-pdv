@@ -8,8 +8,9 @@ export const ConfirmModal: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && confirmModal) {
-        if (confirmModal.onCancel) confirmModal.onCancel();
+        const cancelAction = confirmModal.onCancel;
         closeConfirmModal();
+        if (cancelAction) cancelAction();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -29,13 +30,15 @@ export const ConfirmModal: React.FC = () => {
   } = confirmModal;
 
   const handleConfirm = () => {
-    onConfirm();
+    const action = onConfirm;
     closeConfirmModal();
+    action();
   };
 
   const handleCancel = () => {
-    if (onCancel) onCancel();
+    const cancelAction = onCancel;
     closeConfirmModal();
+    if (cancelAction) cancelAction();
   };
 
   let iconClass = 'fa-solid fa-triangle-exclamation';

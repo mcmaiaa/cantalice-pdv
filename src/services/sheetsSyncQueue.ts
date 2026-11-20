@@ -1,5 +1,6 @@
 import { FixedProduct, Order } from '../types';
 import { buildSheetPayload, isValidWebhookUrl, postToWebhook } from './sheetsService';
+import { getPersistentItem, removePersistentItem, setPersistentItem } from './persistentStorage';
 
 export type SheetQueueAction =
   | { type: 'SEND_ORDER'; order: Order; webhookUrl: string }
@@ -30,6 +31,17 @@ let isAutoProcessingInitialized = false;
 let autoProcessingCleanup: (() => void) | null = null;
 
 function getStorage() {
+  if (typeof window !== 'undefined' && window.cantaliceDesktop?.isDesktop) {
+    return {
+      getItem: (k: string) => getPersistentItem(k),
+      setItem: (k: string, v: string) => {
+        setPersistentItem(k, v);
+      },
+      removeItem: (k: string) => {
+        removePersistentItem(k);
+      }
+    };
+  }
   if (typeof localStorage !== 'undefined') return localStorage;
   return {
     getItem: (k: string) => (k in memoryStore ? memoryStore[k] : null),

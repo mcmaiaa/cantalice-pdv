@@ -10,8 +10,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
-// Registra o Service Worker para operação offline e PWA
-if ('serviceWorker' in navigator) {
+// Registra o Service Worker para operação offline e PWA (apenas na versão web/navegador)
+if (!window.cantaliceDesktop?.isDesktop && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
@@ -20,4 +20,3 @@ if ('serviceWorker' in navigator) {
       });
   });
 }
-

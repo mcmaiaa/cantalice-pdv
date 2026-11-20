@@ -8,6 +8,8 @@ import { PaymentModal } from './components/PaymentModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
+import { DesktopUpdatePrompt } from './components/DesktopUpdatePrompt';
+import { SerialPortPickerModal } from './components/SerialPortPickerModal';
 
 export const App: React.FC = () => {
   const activeView = useStore((state) => state.activeView);
@@ -49,8 +51,12 @@ export const App: React.FC = () => {
       {/* Modal Global de Confirmação (substitui window.confirm e alerts) */}
       <ConfirmModal />
 
-      {/* Alerta Não-Intrusivo de Atualização do Service Worker */}
+      {/* Seletor de Porta Serial (Desktop Electron) */}
+      <SerialPortPickerModal />
+
+      {/* Alerta Não-Intrusivo de Atualização (PWA / Desktop) */}
       <PwaUpdatePrompt />
+      <DesktopUpdatePrompt />
 
       {/* Sistema de Notificações Toast */}
       <div className="fixed bottom-6 right-6 z-[100] flex flex-col gap-2 pointer-events-none">

@@ -9,7 +9,7 @@ export const PwaUpdatePrompt: React.FC = () => {
   const isUserConfirmedReloadRef = useRef(false);
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
+    if (window.cantaliceDesktop?.isDesktop || !('serviceWorker' in navigator)) return;
 
     const showUpdateFor = (worker: ServiceWorker) => {
       setWaitingWorker(worker);
@@ -86,7 +86,7 @@ export const PwaUpdatePrompt: React.FC = () => {
     applyUpdate();
   };
 
-  if (!showPrompt) {
+  if (window.cantaliceDesktop?.isDesktop || !showPrompt) {
     return null;
   }
 

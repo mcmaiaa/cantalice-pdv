@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import {
+  appStateStorage,
+  resumeAppStatePersistence,
+  suspendAppStatePersistence
+} from './services/persistentStorage';
+import { restoreBackupFromJson } from './utils/backup';
 import {
   Order,
   OrderItem,
@@ -71,6 +77,8 @@ interface AppStore {
   closeSettings: () => void;
   sheetWebhookUrl: string;
   setSheetWebhookUrl: (url: string) => void;
+  sheetViewUrl: string;
+  setSheetViewUrl: (url: string) => void;
 
   // Catálogo de Produtos
   products: FixedProduct[];
@@ -190,6 +198,26 @@ export const useStore = create<AppStore>()(
           updatePendingQueueWebhookUrl(cleanUrl);
           syncCatalogToGoogleSheet(get().currentPricePerKg, get().products, cleanUrl);
         }
+      },
+      sheetViewUrl: '',
+      setSheetViewUrl: (url) => {
+        const cleanUrl = url.trim();
+        if (cleanUrl) {
+          try {
+            const parsed = new URL(cleanUrl);
+            if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+              throw new Error('Protocolo inválido');
+            }
+          } catch {
+            get().addToast('Link inválido. Informe uma URL completa iniciando com https://.', 'warning');
+            return;
+          }
+        }
+        set({ sheetViewUrl: cleanUrl });
+        get().addToast(
+          cleanUrl ? 'Link da planilha salvo com sucesso!' : 'Link da planilha removido.',
+          'success'
+        );
       },
 
       // Catálogo de Produtos
@@ -565,12 +593,14 @@ export const useStore = create<AppStore>()(
     }),
     {
       name: 'cantalice_pdv_storage',
+      storage: createJSONStorage(() => appStateStorage),
       partialize: (state) => ({
         orders: state.orders,
         nextOrderSequence: state.nextOrderSequence,
         currentPricePerKg: state.currentPricePerKg,
         products: state.products,
-        sheetWebhookUrl: state.sheetWebhookUrl
+        sheetWebhookUrl: state.sheetWebhookUrl,
+        sheetViewUrl: state.sheetViewUrl
       }),
       onRehydrateStorage: () => (state) => {
         if (state && state.products) {
@@ -589,3 +619,20 @@ export const useStore = create<AppStore>()(
     }
   )
 );
+
+if (typeof window !== 'undefined') {
+  const win = window as unknown as {
+    __CANTALICE_STORE__?: typeof useStore;
+    __CANTALICE_BACKUP_TOOLS__?: {
+      suspendAppStatePersistence: typeof suspendAppStatePersistence;
+      resumeAppStatePersistence: typeof resumeAppStatePersistence;
+      restoreBackupFromJson: typeof restoreBackupFromJson;
+    };
+  };
+  win.__CANTALICE_STORE__ = useStore;
+  win.__CANTALICE_BACKUP_TOOLS__ = {
+    suspendAppStatePersistence,
+    resumeAppStatePersistence,
+    restoreBackupFromJson
+  };
+}

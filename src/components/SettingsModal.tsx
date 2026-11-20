@@ -1,7 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../store';
 import { formatBRL } from '../utils/formatters';
 import { FixedProduct, NewProductPayload } from '../types';
+import {
+  isDesktopRuntime,
+  resumeAppStatePersistence,
+  suspendAppStatePersistence
+} from '../services/persistentStorage';
+import type { DesktopUpdateState } from '../types/desktop';
+import {
+  buildBackupJson,
+  parseAndValidateBackup,
+  restoreBackupFromJson
+} from '../utils/backup';
 
 const ADMIN_PIN = '0304';
 
@@ -39,12 +50,19 @@ export const SettingsModal: React.FC = () => {
   const setPricePerKg = useStore((state) => state.setPricePerKg);
   const sheetWebhookUrl = useStore((state) => state.sheetWebhookUrl);
   const setSheetWebhookUrl = useStore((state) => state.setSheetWebhookUrl);
+  const sheetViewUrl = useStore((state) => state.sheetViewUrl);
+  const setSheetViewUrl = useStore((state) => state.setSheetViewUrl);
   const products = useStore((state) => state.products);
   const addProduct = useStore((state) => state.addProduct);
   const updateProduct = useStore((state) => state.updateProduct);
   const deleteProduct = useStore((state) => state.deleteProduct);
   const addToast = useStore((state) => state.addToast);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isDesktop = isDesktopRuntime();
+  const desktopDataDir = window.cantaliceDesktop?.dataDir || '';
+  const desktopVersion = window.cantaliceDesktop?.appVersion || '';
+  const [updateState, setUpdateState] = useState<DesktopUpdateState>({ status: 'idle' });
 
   // Estado da Senha
   const [pinInput, setPinInput] = useState('');
@@ -55,13 +73,46 @@ export const SettingsModal: React.FC = () => {
     currentPricePerKg.toFixed(2).replace('.', ',')
   );
   const [editingWebhookUrl, setEditingWebhookUrl] = useState<string>(sheetWebhookUrl);
+  const [editingSheetViewUrl, setEditingSheetViewUrl] = useState<string>(sheetViewUrl);
 
   useEffect(() => {
     if (isSettingsOpen) {
       setEditingKgPrice(currentPricePerKg.toFixed(2).replace('.', ','));
       setEditingWebhookUrl(sheetWebhookUrl);
+      setEditingSheetViewUrl(sheetViewUrl);
     }
-  }, [isSettingsOpen, currentPricePerKg, sheetWebhookUrl]);
+  }, [isSettingsOpen, currentPricePerKg, sheetWebhookUrl, sheetViewUrl]);
+
+  useEffect(() => {
+    const updater = window.cantaliceDesktop?.updater;
+    if (!isDesktop || !updater || !isSettingsOpen) return;
+
+    let active = true;
+    updater.getStatus().then((initial) => {
+      if (active) setUpdateState(initial);
+    });
+
+    const unsubscribe = updater.onStatusChange((next) => {
+      setUpdateState(next);
+      if (next.manual) {
+        if (next.status === 'not-available') {
+          addToast(`Sistema atualizado (v${desktopVersion || next.version || '1.0.0'}).`, 'success');
+        } else if (next.status === 'downloaded') {
+          addToast(
+            `Atualização v${next.version || ''} baixada! Clique em "Reiniciar e Atualizar".`,
+            'success'
+          );
+        } else if (next.status === 'error' && next.message) {
+          addToast(next.message, 'warning');
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [isDesktop, isSettingsOpen, desktopVersion, addToast]);
 
   // Estado de Adição/Edição de Produto
   const [isEditingProduct, setIsEditingProduct] = useState(false);
@@ -104,6 +155,41 @@ export const SettingsModal: React.FC = () => {
   const handleSaveWebhookUrl = (e: React.FormEvent) => {
     e.preventDefault();
     setSheetWebhookUrl(editingWebhookUrl);
+  };
+
+  const handleSaveSheetViewUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSheetViewUrl(editingSheetViewUrl);
+  };
+
+  const handleOpenSheetUrl = async () => {
+    const candidate = (editingSheetViewUrl || sheetViewUrl).trim();
+    if (!candidate) {
+      addToast('Informe o link da planilha para abrir.', 'warning');
+      return;
+    }
+
+    let validUrl: string;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error('Protocolo inválido');
+      }
+      validUrl = parsed.toString();
+    } catch {
+      addToast('Link inválido. Informe uma URL completa iniciando com https://.', 'warning');
+      return;
+    }
+
+    if (isDesktop && window.cantaliceDesktop?.openExternalUrl) {
+      const res = await window.cantaliceDesktop.openExternalUrl(validUrl);
+      if (!res.ok) {
+        addToast(res.error || 'Não foi possível abrir a planilha no navegador.', 'warning');
+      }
+      return;
+    }
+
+    window.open(validUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleStartAddProduct = () => {
@@ -173,7 +259,151 @@ export const SettingsModal: React.FC = () => {
     });
   };
 
-  // 1. MODAL DE SOLICITAÇÃO DE SENHA (PIN 0805)
+  const handleExportBackup = async () => {
+    try {
+      const storeState = useStore.getState();
+      const jsonContent = buildBackupJson({
+        orders: storeState.orders,
+        nextOrderSequence: storeState.nextOrderSequence,
+        currentPricePerKg: storeState.currentPricePerKg,
+        products: storeState.products,
+        sheetWebhookUrl: storeState.sheetWebhookUrl,
+        sheetViewUrl: storeState.sheetViewUrl
+      });
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const suggestedFilename = `cantalice-pdv-backup-${dateStr}.json`;
+
+      if (isDesktop && window.cantaliceDesktop?.data) {
+        const result = await window.cantaliceDesktop.data.exportBackup(
+          jsonContent,
+          suggestedFilename
+        );
+        if (result.error) {
+          addToast(result.error, 'warning');
+          return;
+        }
+        if (!result.canceled && result.filePath) {
+          addToast('Backup exportado com sucesso!', 'success');
+        }
+        return;
+      }
+
+      const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = suggestedFilename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      addToast('Backup exportado com sucesso!', 'success');
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : 'Erro ao exportar backup dos dados.',
+        'warning'
+      );
+    }
+  };
+
+  const promptRestoreBackup = (rawContent: string) => {
+    try {
+      const validated = parseAndValidateBackup(rawContent);
+      openConfirmModal({
+        title: 'Restaurar backup?',
+        message: `Este backup contém ${validated.productsCount} produto(s) e ${validated.ordersCount} pedido(s). Os dados atuais serão substituídos e o sistema será reiniciado.`,
+        confirmText: 'Sim, restaurar e reiniciar',
+        cancelText: 'Cancelar',
+        variant: 'warning',
+        onConfirm: () => {
+          suspendAppStatePersistence();
+          try {
+            restoreBackupFromJson(rawContent);
+            window.location.reload();
+          } catch (err) {
+            resumeAppStatePersistence();
+            addToast(
+              err instanceof Error ? err.message : 'Não foi possível restaurar o backup.',
+              'warning'
+            );
+          }
+        }
+      });
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : 'Arquivo de backup inválido.',
+        'warning'
+      );
+    }
+  };
+
+  const handleImportBackupClick = async () => {
+    if (isDesktop && window.cantaliceDesktop?.data) {
+      const result = await window.cantaliceDesktop.data.importBackup();
+      if (result.error) {
+        addToast(result.error, 'warning');
+        return;
+      }
+      if (result.canceled || !result.content) {
+        return;
+      }
+      promptRestoreBackup(result.content);
+      return;
+    }
+
+    fileInputRef.current?.click();
+  };
+
+  const handleWebBackupFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const content = await file.text();
+      promptRestoreBackup(content);
+    } catch {
+      addToast('Não foi possível ler o arquivo selecionado.', 'warning');
+    }
+  };
+
+  const handleOpenDataFolder = async () => {
+    if (!isDesktop || !window.cantaliceDesktop?.data) return;
+    const errMessage = await window.cantaliceDesktop.data.openDataFolder();
+    if (errMessage) {
+      addToast(`Não foi possível abrir a pasta: ${errMessage}`, 'warning');
+    }
+  };
+
+  const handleCheckForUpdates = async () => {
+    const updater = window.cantaliceDesktop?.updater;
+    if (!isDesktop || !updater) return;
+    const res = await updater.checkForUpdates();
+    if (!res.ok && res.reason === 'unavailable-in-dev') {
+      addToast('A verificação automática funciona no aplicativo instalado (.exe).', 'warning');
+    }
+  };
+
+  const handleInstallUpdateFromSettings = () => {
+    const { currentComandaItems, editingOrderId } = useStore.getState();
+    const runInstall = () => {
+      void window.cantaliceDesktop?.updater.installUpdateNow();
+    };
+    if (currentComandaItems.length > 0 || editingOrderId !== null) {
+      openConfirmModal({
+        title: 'Atualizar aplicativo agora?',
+        message:
+          'Existe uma comanda em aberto neste momento. Se reiniciar agora, os itens não finalizados da comanda atual serão perdidos.',
+        confirmText: 'Sim, atualizar agora',
+        cancelText: 'Cancelar',
+        variant: 'warning',
+        onConfirm: runInstall
+      });
+      return;
+    }
+    runInstall();
+  };
+
+  // 1. MODAL DE SOLICITAÇÃO DE SENHA (PIN administrativo)
   if (isPasswordGateOpen) {
     return (
       <div
@@ -558,7 +788,7 @@ export const SettingsModal: React.FC = () => {
             </section>
 
             {/* SEÇÃO 4: INTEGRAÇÃO COM PLANILHA GOOGLE SHEETS */}
-            <section className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 space-y-3">
+            <section className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center text-lg shrink-0">
@@ -569,7 +799,7 @@ export const SettingsModal: React.FC = () => {
                       Planilha Google Sheets (Envio Automático)
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Cole a URL do App da Web (Google Apps Script) para enviar cada venda paga automaticamente.
+                      Configure o envio automático das vendas e salve o link direto da sua planilha para abri-la rapidamente.
                     </p>
                   </div>
                 </div>
@@ -580,22 +810,191 @@ export const SettingsModal: React.FC = () => {
                 )}
               </div>
 
-              <form onSubmit={handleSaveWebhookUrl} className="flex flex-col sm:flex-row gap-2.5">
-                <input
-                  type="url"
-                  placeholder="https://script.google.com/macros/s/.../exec"
-                  value={editingWebhookUrl}
-                  onChange={(e) => setEditingWebhookUrl(e.target.value)}
-                  className="flex-1 bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-mono text-gray-800 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                />
-                <button
-                  type="submit"
-                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow flex items-center justify-center gap-1.5 shrink-0"
-                >
-                  <i className="fa-solid fa-cloud-arrow-up"></i>
-                  <span>Salvar Planilha</span>
-                </button>
+              <form onSubmit={handleSaveWebhookUrl} className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-emerald-950/80">
+                  URL do App da Web — Envio Automático (Google Apps Script)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="url"
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    value={editingWebhookUrl}
+                    onChange={(e) => setEditingWebhookUrl(e.target.value)}
+                    className="flex-1 bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-mono text-gray-800 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <i className="fa-solid fa-cloud-arrow-up"></i>
+                    <span>Salvar Planilha</span>
+                  </button>
+                </div>
               </form>
+
+              <form
+                onSubmit={handleSaveSheetViewUrl}
+                className="space-y-1.5 pt-3 border-t border-emerald-200/80"
+              >
+                <label className="block text-[11px] font-bold text-emerald-950/80">
+                  Link da Planilha (Abrir no Navegador)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="url"
+                    placeholder="https://docs.google.com/spreadsheets/d/..."
+                    value={editingSheetViewUrl}
+                    onChange={(e) => setEditingSheetViewUrl(e.target.value)}
+                    className="flex-1 bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-mono text-gray-800 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="submit"
+                      className="bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow flex items-center justify-center gap-1.5"
+                    >
+                      <i className="fa-solid fa-floppy-disk"></i>
+                      <span>Salvar Link</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!Boolean((editingSheetViewUrl || sheetViewUrl).trim())}
+                      onClick={handleOpenSheetUrl}
+                      className="bg-white hover:bg-emerald-100 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed text-emerald-900 border border-emerald-300 font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
+                      title="Abrir planilha no navegador"
+                    >
+                      <i className="fa-solid fa-arrow-up-right-from-square"></i>
+                      <span>Abrir Planilha</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </section>
+
+            {/* SEÇÃO 5: BACKUP E ARMAZENAMENTO LOCAL */}
+            <section className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-acai-800 text-amber-300 flex items-center justify-center text-lg shrink-0">
+                    <i className="fa-solid fa-database"></i>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-acai-950 uppercase tracking-tight">
+                      Backup e Armazenamento Local
+                    </h3>
+                    <p className="text-xs text-gray-500">
+                      Exporte ou restaure cardápio, preços, configurações e pedidos em arquivo JSON.
+                    </p>
+                  </div>
+                </div>
+                {isDesktop && (
+                  <span className="bg-acai-100 text-acai-900 border border-acai-200 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider shrink-0">
+                    App Desktop{desktopVersion ? ` v${desktopVersion}` : ''} • Salvo em Disco
+                  </span>
+                )}
+              </div>
+
+              {isDesktop && desktopDataDir && (
+                <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Pasta permanente dos dados
+                    </span>
+                    <span className="block text-xs font-mono text-gray-700 truncate" title={desktopDataDir}>
+                      {desktopDataDir}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenDataFolder}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                  >
+                    <i className="fa-regular fa-folder-open"></i>
+                    <span>Abrir Pasta de Dados</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className="bg-acai-800 hover:bg-acai-900 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow flex items-center gap-2"
+                >
+                  <i className="fa-solid fa-download"></i>
+                  <span>Exportar Backup (.json)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleImportBackupClick}
+                  className="bg-white hover:bg-gray-100 text-acai-900 border border-gray-300 font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center gap-2"
+                >
+                  <i className="fa-solid fa-upload"></i>
+                  <span>Restaurar Backup (.json)</span>
+                </button>
+
+                {isDesktop && (
+                  <button
+                    type="button"
+                    disabled={
+                      updateState.status === 'checking' || updateState.status === 'downloading'
+                    }
+                    onClick={
+                      updateState.status === 'downloaded'
+                        ? handleInstallUpdateFromSettings
+                        : handleCheckForUpdates
+                    }
+                    className={`font-extrabold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2 ${
+                      updateState.status === 'downloaded'
+                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow cursor-pointer'
+                        : updateState.status === 'checking' || updateState.status === 'downloading'
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300 cursor-wait'
+                        : 'bg-amber-400 hover:bg-amber-300 text-acai-950 cursor-pointer shadow-sm'
+                    }`}
+                  >
+                    <i
+                      className={`fa-solid ${
+                        updateState.status === 'checking' || updateState.status === 'downloading'
+                          ? 'fa-arrows-rotate animate-spin'
+                          : updateState.status === 'downloaded'
+                          ? 'fa-power-off'
+                          : 'fa-cloud-arrow-down'
+                      }`}
+                    ></i>
+                    <span>
+                      {updateState.status === 'checking'
+                        ? 'Verificando atualizações...'
+                        : updateState.status === 'downloading'
+                        ? `Baixando atualização (${updateState.percent ?? 0}%)...`
+                        : updateState.status === 'downloaded'
+                        ? `Reiniciar e Atualizar (v${updateState.version || 'nova'})`
+                        : 'Verificar Atualizações'}
+                    </span>
+                  </button>
+                )}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleWebBackupFileChange}
+                  className="hidden"
+                />
+              </div>
+
+              {isDesktop && updateState.status === 'not-available' && (
+                <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
+                  <i className="fa-solid fa-circle-check"></i>
+                  <span>Você já está utilizando a versão mais recente (v{desktopVersion}).</span>
+                </p>
+              )}
+
+              {isDesktop && updateState.status === 'error' && updateState.message && (
+                <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
+                  <i className="fa-solid fa-triangle-exclamation"></i>
+                  <span>{updateState.message}</span>
+                </p>
+              )}
             </section>
           </div>
 
