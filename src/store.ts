@@ -15,7 +15,8 @@ import {
   FixedProduct,
   NewProductPayload,
   ScaleConnectionStatus,
-  ScaleReading
+  ScaleReading,
+  ClosedCashRegisterSession
 } from './types';
 import {
   roundCurrency,
@@ -60,7 +61,7 @@ interface AppStore {
   activeView: ActiveView;
   setActiveView: (view: ActiveView) => void;
   toasts: ToastMessage[];
-  addToast: (message: string, type?: ToastMessage['type']) => void;
+  addToast: (message: string, type?: ToastMessage['type'], durationMs?: number) => void;
   removeToast: (id: string) => void;
 
   // Modal Global de Confirmação (substitui alerts e confirms nativos)
@@ -93,7 +94,13 @@ interface AppStore {
   setFilter: (filter: OrderFilter) => void;
   markOrderAsPaid: (orderId: number, paymentMethod?: string) => void;
   revertOrderPayment: (orderId: number) => void;
-  purgeExpiredPaidOrders: () => void;
+  closedSessions: ClosedCashRegisterSession[];
+  isCashHistoryOpen: boolean;
+  openCashHistory: () => void;
+  closeCashHistory: () => void;
+  lastClosureMessage: string | null;
+  clearLastClosureMessage: () => void;
+  closeCashRegister: () => ClosedCashRegisterSession | null;
   paymentModalOrderId: number | null;
   openPaymentModal: (orderId: number) => void;
   closePaymentModal: () => void;
@@ -166,10 +173,10 @@ export const useStore = create<AppStore>()(
       },
       // Notificações e Confirmações
       toasts: [],
-      addToast: (message, type = 'success') => {
+      addToast: (message, type = 'success', durationMs = 3000) => {
         const id = generateUid();
         set((state) => ({ toasts: [...state.toasts, { id, message, type }] }));
-        setTimeout(() => get().removeToast(id), 3000);
+        setTimeout(() => get().removeToast(id), durationMs);
       },
       removeToast: (id) =>
         set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
@@ -295,21 +302,48 @@ export const useStore = create<AppStore>()(
           removeOrderFromGoogleSheet(order.code, webhookUrl);
         }
       },
-      purgeExpiredPaidOrders: () => {
-        const ONE_HOUR_MS = 60 * 60 * 1000;
-        const now = Date.now();
-        const currentOrders = get().orders;
-        const activeOrders = currentOrders.filter(
-          (o) => !(o.status === 'PAID' && o.paidAt && now - o.paidAt >= ONE_HOUR_MS)
-        );
-        if (activeOrders.length !== currentOrders.length) {
-          const activeModalId = get().activeModalOrderId;
-          const modalStillExists = activeOrders.some((o) => o.id === activeModalId);
-          set({
-            orders: activeOrders,
-            ...(modalStillExists ? {} : { activeModalOrderId: null })
-          });
-        }
+      closedSessions: [],
+      isCashHistoryOpen: false,
+      openCashHistory: () => set({ isCashHistoryOpen: true }),
+      closeCashHistory: () => set({ isCashHistoryOpen: false }),
+      lastClosureMessage: null,
+      clearLastClosureMessage: () => set({ lastClosureMessage: null }),
+      closeCashRegister: () => {
+        const orders = get().orders;
+        if (orders.length === 0) return null;
+
+        const { date, time } = getCurrentBRDateTime();
+        const paidOrders = orders.filter((o) => o.status === 'PAID');
+        const pendingCount = orders.length - paidOrders.length;
+        const totalAmount = roundCurrency(orders.reduce((acc, o) => acc + o.total, 0));
+        const paidAmount = roundCurrency(paidOrders.reduce((acc, o) => acc + o.total, 0));
+
+        const session: ClosedCashRegisterSession = {
+          id: 'caixa-' + generateUid(),
+          closedAt: Date.now(),
+          closedDate: date,
+          closedTime: time,
+          ordersCount: orders.length,
+          paidCount: paidOrders.length,
+          pendingCount,
+          totalAmount,
+          paidAmount,
+          orders: JSON.parse(JSON.stringify(orders)) as Order[]
+        };
+
+        set((state) => ({
+          closedSessions: [session, ...state.closedSessions],
+          orders: [],
+          nextOrderSequence: 1,
+          currentFilter: 'ALL',
+          activeModalOrderId: null,
+          paymentModalOrderId: null,
+          editingOrderId: null,
+          lastClosureMessage: 'Todas as vendas foram adicionadas à planilha.'
+        }));
+
+        get().addToast('Todas as vendas foram adicionadas à planilha.', 'paid', 5000);
+        return session;
       },
 
       currentComandaItems: [],
@@ -543,7 +577,7 @@ export const useStore = create<AppStore>()(
           title: editingOrderId ? 'Descartar alterações do pedido?' : 'Descartar comanda?',
           message: editingOrderId
             ? 'Existem alterações nesta comanda que ainda não foram salvas. Deseja realmente descartar e voltar ao quadro de pedidos?'
-            : 'Existem itens na comanda atual que ainda não foram finalizados. Deseja descartar esta comanda e voltar para o quadro de pedidos?',
+            : 'Existem itens na comanda atual que ainda não foram salvos. Deseja descartar esta comanda e voltar para o quadro de pedidos?',
           confirmText: editingOrderId ? 'Sim, descartar' : 'Sim, descartar comanda',
           cancelText: 'Continuar na comanda',
           variant: 'warning',
@@ -577,10 +611,11 @@ export const useStore = create<AppStore>()(
           orders: [newOrder, ...state.orders],
           nextOrderSequence: state.nextOrderSequence + 1,
           currentComandaItems: [],
-          activeView: 'ORDERS_BOARD'
+          activeView: 'ORDERS_BOARD',
+          lastClosureMessage: null
         }));
 
-        get().addToast(`Pedido ${newOrder.code} criado com sucesso!`, 'success');
+        get().addToast(`Pedido ${newOrder.code} salvo com sucesso!`, 'success');
         return newOrder;
       },
 
@@ -596,6 +631,7 @@ export const useStore = create<AppStore>()(
       storage: createJSONStorage(() => appStateStorage),
       partialize: (state) => ({
         orders: state.orders,
+        closedSessions: state.closedSessions,
         nextOrderSequence: state.nextOrderSequence,
         currentPricePerKg: state.currentPricePerKg,
         products: state.products,
@@ -608,12 +644,8 @@ export const useStore = create<AppStore>()(
             p.icon === 'fa-can-food' ? { ...p, icon: 'fa-bottle-droplet' } : p
           );
         }
-        if (state && state.orders) {
-          const ONE_HOUR_MS = 60 * 60 * 1000;
-          const now = Date.now();
-          state.orders = state.orders
-            .map((o) => (o.status === 'PAID' && !o.paidAt ? { ...o, paidAt: now } : o))
-            .filter((o) => !(o.status === 'PAID' && o.paidAt && now - o.paidAt >= ONE_HOUR_MS));
+        if (state && !Array.isArray(state.closedSessions)) {
+          state.closedSessions = [];
         }
       }
     }

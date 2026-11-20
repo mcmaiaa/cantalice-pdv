@@ -4,9 +4,15 @@ import { OrderCard } from '../components/OrderCard';
 
 export const OrdersBoardView: React.FC = () => {
   const orders = useStore((state) => state.orders);
+  const closedSessions = useStore((state) => state.closedSessions);
   const currentFilter = useStore((state) => state.currentFilter);
   const setFilter = useStore((state) => state.setFilter);
   const setActiveView = useStore((state) => state.setActiveView);
+  const openCashHistory = useStore((state) => state.openCashHistory);
+  const openConfirmModal = useStore((state) => state.openConfirmModal);
+  const closeCashRegister = useStore((state) => state.closeCashRegister);
+  const lastClosureMessage = useStore((state) => state.lastClosureMessage);
+  const clearLastClosureMessage = useStore((state) => state.clearLastClosureMessage);
 
   const totalCount = orders.length;
   const pendingCount = orders.filter((o) => o.status === 'PENDING').length;
@@ -18,18 +24,42 @@ export const OrdersBoardView: React.FC = () => {
     return true;
   });
 
+  const handleRequestCloseCashRegister = () => {
+    if (totalCount === 0) return;
+
+    const baseMessage =
+      'Tem certeza que deseja encerrar o caixa? Após o encerramento, as vendas serão removidas da tela para iniciar um novo caixa.';
+    const message =
+      pendingCount > 0
+        ? `Atenção: ainda ${
+            pendingCount === 1 ? 'existe 1 pedido pendente' : `existem ${pendingCount} pedidos pendentes`
+          } de pagamento. ${baseMessage}`
+        : baseMessage;
+
+    openConfirmModal({
+      title: 'Encerrar caixa?',
+      message,
+      confirmText: 'Sim, encerrar caixa',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+      onConfirm: () => {
+        closeCashRegister();
+      }
+    });
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-screen">
-      {/* Barra de Filtros Rápidos */}
+      {/* Barra de Filtros Rápidos e Ações do Caixa */}
       <div className="bg-white border-b border-acai-100">
         <div className="max-w-[1440px] mx-auto px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setFilter('ALL')}
-              className={`px-4 py-1.5 rounded-lg text-sm font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`px-4 py-2 rounded-xl text-sm font-bold transition cursor-pointer flex items-center gap-1.5 ${
                 currentFilter === 'ALL'
-                  ? 'bg-acai-100 text-acai-900'
+                  ? 'bg-acai-800 text-white shadow-xs'
                   : 'font-semibold text-gray-600 hover:bg-gray-100'
               }`}
             >
@@ -38,9 +68,9 @@ export const OrdersBoardView: React.FC = () => {
             <button
               type="button"
               onClick={() => setFilter('PENDING')}
-              className={`px-4 py-1.5 rounded-lg text-sm transition cursor-pointer flex items-center gap-1.5 ${
+              className={`px-4 py-2 rounded-xl text-sm transition cursor-pointer flex items-center gap-1.5 ${
                 currentFilter === 'PENDING'
-                  ? 'bg-acai-100 text-acai-900 font-bold'
+                  ? 'bg-amber-100 text-amber-950 border border-amber-300 font-bold'
                   : 'font-semibold text-gray-600 hover:bg-gray-100'
               }`}
             >
@@ -50,9 +80,9 @@ export const OrdersBoardView: React.FC = () => {
             <button
               type="button"
               onClick={() => setFilter('PAID')}
-              className={`px-4 py-1.5 rounded-lg text-sm transition cursor-pointer flex items-center gap-1.5 ${
+              className={`px-4 py-2 rounded-xl text-sm transition cursor-pointer flex items-center gap-1.5 ${
                 currentFilter === 'PAID'
-                  ? 'bg-acai-100 text-acai-900 font-bold'
+                  ? 'bg-emerald-100 text-emerald-950 border border-emerald-300 font-bold'
                   : 'font-semibold text-gray-600 hover:bg-gray-100'
               }`}
             >
@@ -61,33 +91,87 @@ export const OrdersBoardView: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-gray-500">
-            <i className="fa-regular fa-hand-pointer text-acai-600"></i>
-            <span>Clique em qualquer card para ver detalhes ou editar o pedido</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={openCashHistory}
+              className="bg-acai-50 hover:bg-acai-100 active:scale-[0.98] text-acai-900 border border-acai-200 font-bold px-4 py-2 rounded-xl text-sm transition cursor-pointer flex items-center gap-2"
+              title="Consultar vendas de caixas encerrados anteriormente"
+            >
+              <i className="fa-solid fa-clock-rotate-left text-acai-700"></i>
+              <span>Histórico</span>
+              {closedSessions.length > 0 && (
+                <span className="bg-acai-800 text-amber-300 font-mono text-[11px] font-extrabold px-1.5 py-0.5 rounded-md">
+                  {closedSessions.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={totalCount === 0}
+              onClick={handleRequestCloseCashRegister}
+              className="bg-rose-50 hover:bg-rose-600 text-rose-800 hover:text-white border-2 border-rose-300 hover:border-rose-600 font-extrabold px-4 py-2 rounded-xl text-sm shadow-xs active:scale-[0.98] transition cursor-pointer disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed disabled:shadow-none flex items-center gap-2"
+              title={
+                totalCount === 0
+                  ? 'Não há vendas na tela para encerrar'
+                  : 'Encerrar o caixa do dia e limpar a tela para o próximo expediente'
+              }
+            >
+              <i className="fa-solid fa-box-archive"></i>
+              <span>Encerrar caixa</span>
+            </button>
           </div>
         </div>
       </div>
 
       {/* Grade de Pedidos / Estado Vazio */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-6 py-8 overflow-y-auto">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-6 py-8 overflow-y-auto space-y-6">
+        {lastClosureMessage && (
+          <div
+            role="status"
+            className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl px-5 py-4 flex items-center justify-between gap-4 shadow-xs animate-fade-in"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg shrink-0 shadow-xs">
+                <i className="fa-solid fa-circle-check"></i>
+              </div>
+              <div>
+                <p className="font-extrabold text-sm text-emerald-950">{lastClosureMessage}</p>
+                <p className="text-xs text-emerald-800 mt-0.5">
+                  O caixa encerrado foi salvo no histórico. Você já pode iniciar um novo expediente.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearLastClosureMessage}
+              className="w-8 h-8 rounded-lg hover:bg-emerald-200/70 text-emerald-800 flex items-center justify-center transition cursor-pointer shrink-0"
+              title="Fechar aviso"
+            >
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        )}
+
         {totalCount === 0 ? (
           <div className="flex flex-col items-center justify-center text-center py-20 px-4 max-w-md mx-auto">
             <div className="w-24 h-24 rounded-3xl bg-acai-100 border-2 border-acai-200 flex items-center justify-center text-acai-700 mb-6 shadow-sm">
               <i className="fa-solid fa-receipt text-4xl"></i>
             </div>
             <h2 className="text-2xl font-extrabold text-acai-900 mb-2">
-              Nenhum pedido registrado hoje.
+              Nenhum pedido no caixa atual.
             </h2>
             <p className="text-gray-600 mb-8 leading-relaxed">
-              Inicie o atendimento no balcão adicionando o primeiro pedido da comanda.
+              Inicie o atendimento no balcão clicando no botão abaixo para registrar o primeiro pedido.
             </p>
             <button
               type="button"
               onClick={() => setActiveView('NEW_ORDER')}
-              className="bg-acai-700 hover:bg-acai-800 text-white font-bold px-6 py-3.5 rounded-xl shadow-md flex items-center gap-2.5 transition cursor-pointer text-base"
+              className="bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-acai-950 font-extrabold px-7 py-4 rounded-2xl shadow-lg shadow-amber-500/20 border border-amber-300 flex items-center gap-2.5 transition cursor-pointer text-base"
             >
-              <i className="fa-solid fa-plus"></i>
-              <span>Fazer primeiro pedido</span>
+              <i className="fa-solid fa-plus text-lg"></i>
+              <span>Novo pedido</span>
             </button>
           </div>
         ) : filteredOrders.length === 0 ? (

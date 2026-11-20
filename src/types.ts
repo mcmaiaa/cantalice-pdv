@@ -75,3 +75,16 @@ export interface ScaleReading {
   hasTare: boolean;
   rawMessage?: string;
 }
+
+export interface ClosedCashRegisterSession {
+  id: string;
+  closedAt: number;
+  closedDate: string;
+  closedTime: string;
+  ordersCount: number;
+  paidCount: number;
+  pendingCount: number;
+  totalAmount: number;
+  paidAmount: number;
+  orders: Order[];
+}

@@ -10,22 +10,16 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { DesktopUpdatePrompt } from './components/DesktopUpdatePrompt';
 import { SerialPortPickerModal } from './components/SerialPortPickerModal';
+import { CashHistoryModal } from './components/CashHistoryModal';
 
 export const App: React.FC = () => {
   const activeView = useStore((state) => state.activeView);
   const toasts = useStore((state) => state.toasts);
-  const purgeExpiredPaidOrders = useStore((state) => state.purgeExpiredPaidOrders);
   const initSheetSyncQueue = useStore((state) => state.initSheetSyncQueue);
 
   useEffect(() => {
     initSheetSyncQueue();
   }, [initSheetSyncQueue]);
-
-  useEffect(() => {
-    purgeExpiredPaidOrders();
-    const interval = setInterval(purgeExpiredPaidOrders, 30_000);
-    return () => clearInterval(interval);
-  }, [purgeExpiredPaidOrders]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -50,6 +44,9 @@ export const App: React.FC = () => {
 
       {/* Modal Global de Confirmação (substitui window.confirm e alerts) */}
       <ConfirmModal />
+
+      {/* Histórico de Caixas Encerrados */}
+      <CashHistoryModal />
 
       {/* Seletor de Porta Serial (Desktop Electron) */}
       <SerialPortPickerModal />
