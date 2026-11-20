@@ -51,6 +51,19 @@ export interface CantaliceDesktopAPI {
     onSelectPortRequest(callback: (ports: SerialPortChoice[]) => void): () => void;
     respondSelectPort(portId: string): void;
   };
+  nativeSerial?: {
+    isAvailable: boolean;
+    listPorts(): Promise<SerialPortChoice[]>;
+    getSavedPort(): Promise<{ portName: string; baudRate?: number } | null>;
+    connect(
+      portName: string,
+      baudRate: number
+    ): Promise<{ ok: boolean; portName?: string; error?: string }>;
+    disconnect(): Promise<void>;
+    sendEnq(): Promise<boolean>;
+    onData(callback: (base64Chunk: string) => void): () => void;
+    onDisconnected(callback: (reason: string) => void): () => void;
+  };
   updater: {
     getStatus(): Promise<DesktopUpdateState>;
     checkForUpdates(): Promise<{ ok: boolean; reason?: string; error?: string }>;

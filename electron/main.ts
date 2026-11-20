@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DesktopStorage } from './storage';
+import { NativeSerialBridge } from './nativeSerial';
 import { initAutoUpdater } from './updater';
 
 interface SavedSerialPort {
@@ -14,6 +15,7 @@ interface SavedSerialPort {
 }
 
 const SERIAL_PORTS_KEY = 'cantalice_serial_ports';
+const NATIVE_SERIAL_KEY = 'cantalice_native_serial_port';
 const SMOKE_MODE = !app.isPackaged ? process.env.CANTALICE_SMOKE_TEST : undefined;
 
 const userDataDir = process.env.CANTALICE_USER_DATA_DIR
@@ -22,6 +24,7 @@ const userDataDir = process.env.CANTALICE_USER_DATA_DIR
 
 app.setPath('userData', userDataDir);
 app.setAppUserModelId('br.com.cantalice.pdv');
+app.commandLine.appendSwitch('disable-serial-blocklist');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -38,6 +41,7 @@ protocol.registerSchemesAsPrivileged([
 
 const storage = new DesktopStorage(path.join(userDataDir, 'data'));
 const logFilePath = path.join(userDataDir, 'logs', 'main.log');
+const nativeSerial = new NativeSerialBridge({ log: logMain });
 
 function logMain(level: 'INFO' | 'WARN' | 'ERROR', message: string, detail?: unknown): void {
   try {
@@ -132,21 +136,6 @@ function saveAuthorizedSerialPort(port: Electron.SerialPort): void {
   }
 }
 
-function isSerialPortAuthorized(port: Electron.SerialPort): boolean {
-  const saved = readSavedSerialPorts();
-  return saved.some((item) => {
-    if (port.deviceInstanceId && item.deviceInstanceId) {
-      return item.deviceInstanceId === port.deviceInstanceId;
-    }
-    if (item.portId === port.portId) return true;
-    return (
-      item.portName === port.portName &&
-      item.vendorId === port.vendorId &&
-      item.productId === port.productId
-    );
-  });
-}
-
 function resolveIconPath(): string | undefined {
   const candidate = path.resolve(__dirname, '..', 'electron', 'resources', 'icon.png');
   return fs.existsSync(candidate) ? candidate : undefined;
@@ -191,12 +180,16 @@ function configureSerialPermissions(): void {
     );
   });
 
+  ses.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(
+      permission === 'serial' ||
+        permission === 'clipboard-read' ||
+        permission === 'clipboard-sanitized-write'
+    );
+  });
+
   ses.setDevicePermissionHandler((details) => {
-    if (details.deviceType !== 'serial') {
-      return false;
-    }
-    const serialDevice = details.device as Electron.SerialPort;
-    return isSerialPortAuthorized(serialDevice);
+    return details.deviceType === 'serial';
   });
 
   ses.on('select-serial-port', (event, portList, webContents, callback) => {
@@ -387,6 +380,62 @@ function registerIpcHandlers(): void {
       callback('');
     }
   });
+
+  nativeSerial.onData((base64Chunk) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('native-serial:data', base64Chunk);
+    }
+  });
+
+  nativeSerial.onDisconnected((reason) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('native-serial:disconnected', reason);
+    }
+  });
+
+  ipcMain.handle('native-serial:list-ports', async () => {
+    return await nativeSerial.listPorts();
+  });
+
+  ipcMain.handle('native-serial:get-saved-port', () => {
+    try {
+      const raw = storage.getItem(NATIVE_SERIAL_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { portName?: unknown; baudRate?: unknown };
+      if (parsed && typeof parsed.portName === 'string' && parsed.portName.trim()) {
+        return {
+          portName: parsed.portName.trim().toUpperCase(),
+          baudRate: typeof parsed.baudRate === 'number' ? parsed.baudRate : undefined
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('native-serial:connect', async (_event, portName: string, baudRate = 2400) => {
+    const res = await nativeSerial.connect(portName, baudRate);
+    if (res.ok && res.portName) {
+      try {
+        storage.setItem(
+          NATIVE_SERIAL_KEY,
+          JSON.stringify({ portName: res.portName, baudRate: Math.trunc(Number(baudRate)) || 2400 })
+        );
+      } catch (err) {
+        logMain('WARN', 'Falha ao salvar porta serial nativa', err);
+      }
+    }
+    return res;
+  });
+
+  ipcMain.handle('native-serial:disconnect', async () => {
+    await nativeSerial.disconnect();
+  });
+
+  ipcMain.handle('native-serial:send-enq', () => {
+    return nativeSerial.sendEnq();
+  });
 }
 
 async function runSmokeTest(win: BrowserWindow, mode: string): Promise<void> {
@@ -453,6 +502,7 @@ async function runSmokeTest(win: BrowserWindow, mode: string): Promise<void> {
             isSecureContext: window.isSecureContext,
             hasSerial: 'serial' in navigator,
             isDesktop: Boolean(window.cantaliceDesktop?.isDesktop),
+            hasNativeSerial: Boolean(window.cantaliceDesktop?.nativeSerial?.isAvailable),
             hasOpenExternal: typeof window.cantaliceDesktop?.openExternalUrl === 'function',
             hasUpdater: Boolean(window.cantaliceDesktop?.updater?.checkForUpdates),
             dataDir: window.cantaliceDesktop?.dataDir,
@@ -841,6 +891,7 @@ function createMainWindow(): void {
 
   win.on('closed', () => {
     cancelPendingSerialSelection();
+    void nativeSerial.disconnect();
     if (mainWindow === win) {
       mainWindow = null;
     }
@@ -880,6 +931,10 @@ if (gotLock) {
 
   app.on('window-all-closed', () => {
     app.quit();
+  });
+
+  app.on('before-quit', () => {
+    void nativeSerial.disconnect();
   });
 
   app.whenReady().then(() => {

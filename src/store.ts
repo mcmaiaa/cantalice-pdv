@@ -392,8 +392,11 @@ export const useStore = create<AppStore>()(
           });
         }
 
-        await scaleSerialService.setBaudRate(2400);
-        await scaleSerialService.initAutoConnect();
+        await scaleSerialService.setBaudRate(get().scaleBaudRate);
+        const connected = await scaleSerialService.initAutoConnect();
+        if (connected) {
+          set({ scaleBaudRate: scaleSerialService.getBaudRate() });
+        }
       },
 
       setScaleBaudRate: async (baudRate) => {
@@ -407,7 +410,7 @@ export const useStore = create<AppStore>()(
       },
 
       connectPhysicalScale: async () => {
-        await scaleSerialService.setBaudRate(2400);
+        await scaleSerialService.setBaudRate(get().scaleBaudRate);
         return await scaleSerialService.requestAndConnect();
       },
 

@@ -55,8 +55,17 @@ type DiagnosticCallback = (info: ScaleDiagnosticInfo) => void;
 
 const ENQ_BYTE = new Uint8Array([0x05]);
 
+function useNativeDesktopSerial(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.cantaliceDesktop?.isDesktop && window.cantaliceDesktop?.nativeSerial?.isAvailable)
+  );
+}
+
 class ScaleSerialService {
   private port: SerialPort | null = null;
+  private nativePortName: string | null = null;
+  private nativeListenersInitialized = false;
   private reader: ReadableStreamDefaultReader<string> | null = null;
   private readableStreamClosed: Promise<void> | null = null;
   private isReading = false;
@@ -77,14 +86,42 @@ class ScaleSerialService {
 
   constructor() {
     this.setupHardwareEventListeners();
+    this.setupNativeListeners();
   }
 
   public isSupported(): boolean {
-    return typeof navigator !== 'undefined' && 'serial' in navigator && !!navigator.serial;
+    return (
+      useNativeDesktopSerial() ||
+      (typeof navigator !== 'undefined' && 'serial' in navigator && !!navigator.serial)
+    );
+  }
+
+  private setupNativeListeners() {
+    if (this.nativeListenersInitialized || !useNativeDesktopSerial()) return;
+    const native = window.cantaliceDesktop?.nativeSerial;
+    if (!native) return;
+
+    this.nativeListenersInitialized = true;
+    native.onData((base64Chunk) => {
+      try {
+        const chunk = atob(base64Chunk);
+        if (chunk) {
+          this.processIncomingChunk(chunk);
+        }
+      } catch (err) {
+        console.warn('Erro ao decodificar dados da balança nativa:', err);
+      }
+    });
+
+    native.onDisconnected((reason) => {
+      this.nativePortName = null;
+      this.isReading = false;
+      this.setStatus('DISCONNECTED', reason);
+    });
   }
 
   private setupHardwareEventListeners() {
-    if (!this.isSupported() || !navigator.serial) return;
+    if (typeof navigator === 'undefined' || !('serial' in navigator) || !navigator.serial) return;
 
     navigator.serial.addEventListener('disconnect', ((event: Event) => {
       const serialEvt = event as unknown as SerialEvent;
@@ -105,7 +142,11 @@ class ScaleSerialService {
 
   public async setBaudRate(newBaudRate: number): Promise<void> {
     this.baudRate = newBaudRate;
-    // Se já estiver conectado, reconecta na mesma porta com o novo baud rate
+    if (useNativeDesktopSerial() && this.nativePortName && this.status === 'CONNECTED') {
+      await this.connectNativePort(this.nativePortName);
+      return;
+    }
+    // Se já estiver conectado (Web Serial), reconecta na mesma porta com o novo baud rate
     if (this.port && this.status === 'CONNECTED') {
       const currentPort = this.port;
       this.isReading = false;
@@ -150,6 +191,39 @@ class ScaleSerialService {
    * Tenta auto-reconexão silenciosa com portas previamente autorizadas pelo usuário
    */
   public async initAutoConnect(): Promise<boolean> {
+    if (useNativeDesktopSerial()) {
+      this.setupNativeListeners();
+      const native = window.cantaliceDesktop?.nativeSerial;
+      if (!native) return false;
+      if (this.isConnecting || (this.status === 'CONNECTED' && this.nativePortName)) {
+        return this.status === 'CONNECTED';
+      }
+
+      this.isConnecting = true;
+      try {
+        const saved = await native.getSavedPort();
+        if (saved?.portName) {
+          const ports = await native.listPorts();
+          const match = ports.find(
+            (p) => p.portName.toUpperCase() === saved.portName.toUpperCase()
+          );
+          if (match) {
+            if (saved.baudRate) {
+              this.baudRate = saved.baudRate;
+            }
+            return await this.connectNativePort(match.portName);
+          }
+        }
+      } catch (err) {
+        console.warn('Auto-reconexão nativa com balança serial falhou:', err);
+      } finally {
+        this.isConnecting = false;
+      }
+
+      this.setStatus('DISCONNECTED');
+      return false;
+    }
+
     if (!this.isSupported() || !navigator.serial) {
       this.setStatus('UNSUPPORTED');
       return false;
@@ -173,9 +247,43 @@ class ScaleSerialService {
   }
 
   /**
-   * Solicita autorização de porta USB ao usuário via diálogo nativo do navegador
+   * Solicita autorização de porta USB ao usuário via diálogo do app ou navegador
    */
   public async requestAndConnect(): Promise<boolean> {
+    if (useNativeDesktopSerial()) {
+      this.setupNativeListeners();
+      const native = window.cantaliceDesktop?.nativeSerial;
+      if (!native || this.isConnecting) {
+        return false;
+      }
+
+      this.isConnecting = true;
+      try {
+        this.setStatus('CONNECTING');
+        const ports = await native.listPorts();
+        const chosenPortName = await new Promise<string>((resolve) => {
+          window.dispatchEvent(
+            new CustomEvent('cantalice:native-serial-picker', {
+              detail: { ports, resolve }
+            })
+          );
+        });
+
+        if (!chosenPortName) {
+          this.setStatus('DISCONNECTED');
+          return false;
+        }
+
+        return await this.connectNativePort(chosenPortName);
+      } catch (error: any) {
+        const msg = error?.message || 'Falha ao conectar com a porta serial da balança.';
+        this.setStatus('ERROR', msg);
+        return false;
+      } finally {
+        this.isConnecting = false;
+      }
+    }
+
     if (!this.isSupported() || !navigator.serial) {
       this.setStatus('UNSUPPORTED', 'Web Serial API não é suportada neste navegador.');
       return false;
@@ -198,6 +306,30 @@ class ScaleSerialService {
       this.setStatus('ERROR', msg);
       return false;
     }
+  }
+
+  private async connectNativePort(portName: string): Promise<boolean> {
+    const native = window.cantaliceDesktop?.nativeSerial;
+    if (!native) return false;
+
+    this.bytesReceived = 0;
+    this.lastRawFrame = '';
+    this.lastDataTimestamp = 0;
+    this.buffer = '';
+    this.dispatchDiagnostic();
+
+    const res = await native.connect(portName, this.baudRate);
+    if (res.ok) {
+      this.nativePortName = res.portName || portName;
+      this.isReading = true;
+      this.setStatus('CONNECTED');
+      return true;
+    }
+
+    this.nativePortName = null;
+    this.isReading = false;
+    this.setStatus('ERROR', res.error || `Não foi possível abrir a porta ${portName}.`);
+    return false;
   }
 
   /**
@@ -278,6 +410,10 @@ class ScaleSerialService {
    * Envia comando ENQ (0x05) para balanças configuradas em modo sob demanda (Toledo/Filizola/UPX)
    */
   public async sendEnq(): Promise<void> {
+    if (useNativeDesktopSerial()) {
+      await window.cantaliceDesktop?.nativeSerial?.sendEnq();
+      return;
+    }
     if (!this.port?.writable || this.port.writable.locked) return;
     const writer = this.port.writable.getWriter();
     try {
@@ -484,6 +620,14 @@ class ScaleSerialService {
    * Finaliza e desconecta a balança limpando streams e fechando a porta
    */
   public async disconnect(): Promise<void> {
+    if (useNativeDesktopSerial()) {
+      this.isReading = false;
+      this.nativePortName = null;
+      this.stopEnqPolling();
+      await window.cantaliceDesktop?.nativeSerial?.disconnect();
+      this.setStatus('DISCONNECTED');
+      return;
+    }
     this.isReading = false;
     this.stopEnqPolling();
     await this.cleanupResources();

@@ -13,6 +13,8 @@ export const ScaleSimulator: React.FC = () => {
   const isPhysicalScaleActive = useStore((state) => state.isPhysicalScaleActive);
   const isWeightStable = useStore((state) => state.isWeightStable);
   const scaleErrorMessage = useStore((state) => state.scaleErrorMessage);
+  const scaleBaudRate = useStore((state) => state.scaleBaudRate);
+  const setScaleBaudRate = useStore((state) => state.setScaleBaudRate);
   const connectPhysicalScale = useStore((state) => state.connectPhysicalScale);
   const disconnectPhysicalScale = useStore((state) => state.disconnectPhysicalScale);
   const initPhysicalScaleAutoConnect = useStore((state) => state.initPhysicalScaleAutoConnect);
@@ -116,82 +118,100 @@ export const ScaleSimulator: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="bg-acai-950/50 border border-acai-600/40 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {scaleConnectionStatus === 'CONNECTED' ? (
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  Balança Conectada (USB)
+        <div className="bg-acai-950/50 border border-acai-600/40 rounded-2xl px-4 py-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              {scaleConnectionStatus === 'CONNECTED' ? (
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    Balança Conectada (USB)
+                  </span>
+                  {isWeightStable ? (
+                    <span className="text-xs font-mono font-bold text-emerald-300 flex items-center gap-1">
+                      <i className="fa-solid fa-circle-check text-[11px]"></i>
+                      Estável
+                    </span>
+                  ) : (
+                    <span className="text-xs font-mono font-bold text-amber-300 animate-pulse flex items-center gap-1">
+                      <i className="fa-solid fa-arrows-rotate animate-spin text-[11px]"></i>
+                      Oscilando...
+                    </span>
+                  )}
+                </div>
+              ) : scaleConnectionStatus === 'CONNECTING' || isConnecting ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  <i className="fa-solid fa-spinner animate-spin"></i>
+                  Conectando via USB...
                 </span>
-                {isWeightStable ? (
-                  <span className="text-xs font-mono font-bold text-emerald-300 flex items-center gap-1">
-                    <i className="fa-solid fa-circle-check text-[11px]"></i>
-                    Estável
-                  </span>
-                ) : (
-                  <span className="text-xs font-mono font-bold text-amber-300 animate-pulse flex items-center gap-1">
-                    <i className="fa-solid fa-arrows-rotate animate-spin text-[11px]"></i>
-                    Oscilando...
-                  </span>
-                )}
-              </div>
-            ) : scaleConnectionStatus === 'CONNECTING' || isConnecting ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                <i className="fa-solid fa-spinner animate-spin"></i>
-                Conectando via USB...
-              </span>
-            ) : scaleConnectionStatus === 'UNSUPPORTED' ? (
-              <span
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-gray-300 border border-white/10"
-                title="Este navegador não suporta a Web Serial API. Para conectar balanças USB, utilize o Google Chrome ou Microsoft Edge."
-              >
-                <i className="fa-solid fa-circle-info text-amber-300"></i>
-                Modo Manual (Navegador sem suporte a Web Serial)
-              </span>
-            ) : (
-              <div className="flex items-center gap-2">
+              ) : scaleConnectionStatus === 'UNSUPPORTED' ? (
+                <span
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-gray-300 border border-white/10"
+                  title="Este navegador não suporta a Web Serial API. Para conectar balanças USB, utilize o Google Chrome ou Microsoft Edge."
+                >
+                  <i className="fa-solid fa-circle-info text-amber-300"></i>
+                  Modo Manual (Navegador sem suporte a Web Serial)
+                </span>
+              ) : (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-white/10 text-acai-200 border border-white/15">
                   <i className="fa-solid fa-keyboard text-amber-300"></i>
                   Modo Manual
                 </span>
-                {scaleErrorMessage && (
-                  <span className="text-xs text-amber-300 truncate max-w-xs" title={scaleErrorMessage}>
-                    {scaleErrorMessage}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          <div className="flex items-center gap-2">
-            {/* Botão de Conectar / Desconectar Balança USB */}
-            {scaleConnectionStatus !== 'UNSUPPORTED' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {scaleConnectionStatus !== 'UNSUPPORTED' && (
+                <>
+                  <select
+                    aria-label="Velocidade da balança"
+                    value={scaleBaudRate}
+                    disabled={isConnecting}
+                    onChange={(e) => {
+                      void setScaleBaudRate(Number(e.target.value));
+                    }}
+                    className="bg-acai-900/90 text-acai-100 border border-acai-500/50 rounded-xl px-2.5 py-1.5 text-xs font-mono font-bold focus:outline-none focus:border-amber-300 cursor-pointer disabled:opacity-50"
+                    title="Velocidade (baud rate) da balança"
+                  >
+                    <option value={2400}>2400 bps</option>
+                    <option value={4800}>4800 bps</option>
+                    <option value={9600}>9600 bps</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleConnection}
+                    disabled={isConnecting}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow-sm ${
+                      isPhysicalScaleActive
+                        ? 'bg-red-600/80 hover:bg-red-600 text-white border border-red-400/50 active:scale-95'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 active:scale-95'
+                    }`}
+                  >
+                    <i className={`fa-solid ${isPhysicalScaleActive ? 'fa-power-off' : 'fa-plug'}`}></i>
+                    <span>{isPhysicalScaleActive ? 'Desconectar Balança' : 'Conectar Balança USB'}</span>
+                  </button>
+                </>
+              )}
+
               <button
                 type="button"
-                onClick={handleToggleConnection}
-                disabled={isConnecting}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow-sm ${
-                  isPhysicalScaleActive
-                    ? 'bg-red-600/80 hover:bg-red-600 text-white border border-red-400/50 active:scale-95'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 active:scale-95'
-                }`}
+                onClick={() => setIsScaleBarMinimized(true)}
+                className="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/15 text-acai-200 hover:text-white flex items-center justify-center transition cursor-pointer border border-white/10"
+                title="Minimizar barra da balança"
+                aria-label="Minimizar barra da balança"
               >
-                <i className={`fa-solid ${isPhysicalScaleActive ? 'fa-power-off' : 'fa-plug'}`}></i>
-                <span>{isPhysicalScaleActive ? 'Desconectar Balança' : 'Conectar Balança USB'}</span>
+                <i className="fa-solid fa-chevron-up text-xs"></i>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsScaleBarMinimized(true)}
-              className="w-8 h-8 rounded-xl bg-white/5 hover:bg-white/15 text-acai-200 hover:text-white flex items-center justify-center transition cursor-pointer border border-white/10"
-              title="Minimizar barra da balança"
-              aria-label="Minimizar barra da balança"
-            >
-              <i className="fa-solid fa-chevron-up text-xs"></i>
-            </button>
+            </div>
           </div>
+
+          {scaleErrorMessage && !isPhysicalScaleActive && (
+            <div className="bg-amber-950/60 border border-amber-400/40 rounded-xl px-3 py-2 text-xs text-amber-200 flex items-start gap-2">
+              <i className="fa-solid fa-triangle-exclamation text-amber-300 mt-0.5 shrink-0"></i>
+              <span>{scaleErrorMessage}</span>
+            </div>
+          )}
         </div>
       )}
 

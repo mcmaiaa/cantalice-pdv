@@ -66,6 +66,45 @@ const desktopApi = {
       ipcRenderer.send('serial:select-port-response', portId);
     }
   },
+  nativeSerial: {
+    isAvailable: process.platform === 'win32',
+    listPorts(): Promise<SerialPortChoice[]> {
+      return ipcRenderer.invoke('native-serial:list-ports');
+    },
+    getSavedPort(): Promise<{ portName: string; baudRate?: number } | null> {
+      return ipcRenderer.invoke('native-serial:get-saved-port');
+    },
+    connect(
+      portName: string,
+      baudRate: number
+    ): Promise<{ ok: boolean; portName?: string; error?: string }> {
+      return ipcRenderer.invoke('native-serial:connect', portName, baudRate);
+    },
+    disconnect(): Promise<void> {
+      return ipcRenderer.invoke('native-serial:disconnect');
+    },
+    sendEnq(): Promise<boolean> {
+      return ipcRenderer.invoke('native-serial:send-enq');
+    },
+    onData(callback: (base64Chunk: string) => void): () => void {
+      const listener = (_event: Electron.IpcRendererEvent, base64Chunk: string) => {
+        callback(base64Chunk);
+      };
+      ipcRenderer.on('native-serial:data', listener);
+      return () => {
+        ipcRenderer.removeListener('native-serial:data', listener);
+      };
+    },
+    onDisconnected(callback: (reason: string) => void): () => void {
+      const listener = (_event: Electron.IpcRendererEvent, reason: string) => {
+        callback(reason);
+      };
+      ipcRenderer.on('native-serial:disconnected', listener);
+      return () => {
+        ipcRenderer.removeListener('native-serial:disconnected', listener);
+      };
+    }
+  },
   updater: {
     getStatus(): Promise<DesktopUpdateState> {
       return ipcRenderer.invoke('updater:get-status');

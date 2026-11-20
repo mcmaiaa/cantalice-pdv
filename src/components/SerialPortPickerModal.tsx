@@ -1,19 +1,47 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { SerialPortChoice } from '../types/desktop';
+
+interface NativePickerEventDetail {
+  ports: SerialPortChoice[];
+  resolve: (portId: string) => void;
+}
 
 export const SerialPortPickerModal: React.FC = () => {
   const [ports, setPorts] = useState<SerialPortChoice[] | null>(null);
+  const [isNativeMode, setIsNativeMode] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const nativeResolverRef = useRef<((portId: string) => void) | null>(null);
 
   useEffect(() => {
     const api = window.cantaliceDesktop?.serial;
-    if (!api) return;
+    const unsubscribeIpc = api
+      ? api.onSelectPortRequest((availablePorts) => {
+          nativeResolverRef.current = null;
+          setIsNativeMode(false);
+          setPorts(availablePorts);
+        })
+      : () => {};
 
-    const unsubscribe = api.onSelectPortRequest((availablePorts) => {
-      setPorts(availablePorts);
-    });
+    const handleNativePicker = (event: Event) => {
+      const customEvt = event as CustomEvent<NativePickerEventDetail>;
+      if (!customEvt.detail) return;
+      if (nativeResolverRef.current) {
+        nativeResolverRef.current('');
+      }
+      nativeResolverRef.current = customEvt.detail.resolve;
+      setIsNativeMode(true);
+      setPorts(customEvt.detail.ports || []);
+    };
+
+    window.addEventListener('cantalice:native-serial-picker', handleNativePicker);
 
     return () => {
-      unsubscribe();
+      unsubscribeIpc();
+      window.removeEventListener('cantalice:native-serial-picker', handleNativePicker);
+      if (nativeResolverRef.current) {
+        nativeResolverRef.current('');
+        nativeResolverRef.current = null;
+      }
     };
   }, []);
 
@@ -22,13 +50,39 @@ export const SerialPortPickerModal: React.FC = () => {
   }
 
   const handleSelect = (portId: string) => {
+    if (nativeResolverRef.current) {
+      const resolve = nativeResolverRef.current;
+      nativeResolverRef.current = null;
+      setPorts(null);
+      resolve(portId);
+      return;
+    }
     window.cantaliceDesktop?.serial.respondSelectPort(portId);
     setPorts(null);
   };
 
   const handleCancel = () => {
+    if (nativeResolverRef.current) {
+      const resolve = nativeResolverRef.current;
+      nativeResolverRef.current = null;
+      setPorts(null);
+      resolve('');
+      return;
+    }
     window.cantaliceDesktop?.serial.respondSelectPort('');
     setPorts(null);
+  };
+
+  const handleRefreshPorts = async () => {
+    const native = window.cantaliceDesktop?.nativeSerial;
+    if (!native || isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      const updated = await native.listPorts();
+      setPorts(updated);
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   return (
@@ -62,9 +116,14 @@ export const SerialPortPickerModal: React.FC = () => {
 
         <div className="p-5 space-y-2.5 max-h-80 overflow-y-auto">
           {ports.length === 0 ? (
-            <p className="text-sm text-gray-600 text-center py-4">
-              Nenhuma porta serial disponível encontrada.
-            </p>
+            <div className="text-center py-5 space-y-2">
+              <p className="text-sm font-bold text-gray-700">
+                Nenhuma porta serial disponível encontrada.
+              </p>
+              <p className="text-xs text-gray-500">
+                Verifique se o cabo USB da balança está conectado e clique em Atualizar portas.
+              </p>
+            </div>
           ) : (
             ports.map((port) => (
               <button
@@ -93,11 +152,24 @@ export const SerialPortPickerModal: React.FC = () => {
           )}
         </div>
 
-        <div className="bg-gray-50 border-t border-gray-200 px-5 py-3.5 flex justify-end">
+        <div className="bg-gray-50 border-t border-gray-200 px-5 py-3.5 flex items-center justify-between gap-2">
+          {isNativeMode && window.cantaliceDesktop?.nativeSerial ? (
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={handleRefreshPorts}
+              className="px-4 py-2 rounded-xl bg-acai-50 hover:bg-acai-100 border border-acai-200 text-xs font-bold text-acai-900 transition cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+            >
+              <i className={`fa-solid fa-arrows-rotate ${isRefreshing ? 'animate-spin' : ''}`}></i>
+              <span>{isRefreshing ? 'Atualizando...' : 'Atualizar portas'}</span>
+            </button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={handleCancel}
-            className="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-600 hover:bg-gray-100 transition cursor-pointer"
+            className="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
           >
             Cancelar
           </button>
