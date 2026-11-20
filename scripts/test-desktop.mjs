@@ -109,7 +109,7 @@ async function runElectronPersistenceSmokeTest() {
     assert.ok(rawOnDisk.includes('#001'), 'Pedido #001 deve estar no arquivo em disco');
     assert.notStrictEqual(rawBakOnDisk, rawOnDisk, 'Mudanças não persistidas não devem sobrescrever o .bak com conteúdo idêntico');
 
-    console.log(' -> Fase 2: Reabrindo Electron do zero para verificar persistência após fechar...');
+    console.log(' -> Fase 2: Reabrindo Electron (verificando ausência de limpeza automática + testar Encerrar caixa)...');
     const verifyRun = await runProcess(electronExecutable, ['.'], {
       CANTALICE_USER_DATA_DIR: tempUserDataDir,
       CANTALICE_SMOKE_TEST: 'verify'
@@ -117,28 +117,43 @@ async function runElectronPersistenceSmokeTest() {
     assert.strictEqual(verifyRun.code, 0, 'Execução 2 (verify) deve encerrar com código 0');
     const verifyResult = parseSmokeResult(verifyRun.stdout);
     assert.strictEqual(verifyResult.ok, true, `Smoke verify falhou: ${JSON.stringify(verifyResult)}`);
-    assert.strictEqual(verifyResult.hasOrder, true, 'Pedido #001 deve persistir após reabrir');
+    assert.strictEqual(verifyResult.hasOrder, true, 'Pedido pago #001 (3h atrás) deve persistir sem limpeza automática');
     assert.strictEqual(verifyResult.hasProduct, true, 'Produto cadastrado deve persistir após reabrir');
     assert.strictEqual(verifyResult.hasPrice, true, 'Preço do quilo deve persistir após reabrir');
     assert.strictEqual(verifyResult.hasWebhook, true, 'URL da planilha deve persistir após reabrir');
     assert.strictEqual(verifyResult.hasSheetViewUrl, true, 'Link visual da planilha deve persistir após reabrir');
     assert.strictEqual(verifyResult.domShowsOrder, true, 'Pedido #001 deve aparecer renderizado na tela');
+    assert.strictEqual(verifyResult.hasConfirmPromptText, true, 'Confirmação de encerramento deve exibir aviso claro');
+    assert.strictEqual(verifyResult.keptOrderAfterCancel, true, 'Cancelar encerramento deve manter as vendas na tela');
+    assert.strictEqual(verifyResult.closedCleanly, true, 'Confirmar encerramento deve limpar a tela e exibir mensagem de planilha');
 
-    console.log(' -> Fase 3: Testando restauração de backup com modal de confirmação no Electron...');
+    console.log(' -> Fase 3: Reabrindo Electron do zero para confirmar caixa limpo e histórico preservado...');
+    const verifyClosedRun = await runProcess(electronExecutable, ['.'], {
+      CANTALICE_USER_DATA_DIR: tempUserDataDir,
+      CANTALICE_SMOKE_TEST: 'verify-closed'
+    });
+    assert.strictEqual(verifyClosedRun.code, 0, 'Execução 3 (verify-closed) deve encerrar com código 0');
+    const verifyClosedResult = parseSmokeResult(verifyClosedRun.stdout);
+    assert.strictEqual(verifyClosedResult.ok, true, `Smoke verify-closed falhou: ${JSON.stringify(verifyClosedResult)}`);
+    assert.strictEqual(verifyClosedResult.emptyCurrentBox, true, 'Próximo caixa deve iniciar vazio');
+    assert.strictEqual(verifyClosedResult.hasHistory, true, 'Histórico de caixas encerrados deve permanecer salvo');
+    assert.strictEqual(verifyClosedResult.keptCatalogAndSettings, true, 'Cardápio, preço e links devem ser preservados');
+
+    console.log(' -> Fase 4: Testando restauração de backup com modal de confirmação no Electron...');
     const restoreRun = await runProcess(electronExecutable, ['.'], {
       CANTALICE_USER_DATA_DIR: tempUserDataDir,
       CANTALICE_SMOKE_TEST: 'backup-restore'
     });
-    assert.strictEqual(restoreRun.code, 0, 'Execução 3 (backup-restore) deve encerrar com código 0');
+    assert.strictEqual(restoreRun.code, 0, 'Execução 4 (backup-restore) deve encerrar com código 0');
     const restoreResult = parseSmokeResult(restoreRun.stdout);
     assert.strictEqual(restoreResult.ok, true, `Smoke backup-restore falhou: ${JSON.stringify(restoreResult)}`);
 
-    console.log(' -> Fase 4: Reabrindo Electron do zero para confirmar que o backup restaurado persistiu...');
+    console.log(' -> Fase 5: Reabrindo Electron do zero para confirmar que o backup restaurado persistiu...');
     const verifyRestoredRun = await runProcess(electronExecutable, ['.'], {
       CANTALICE_USER_DATA_DIR: tempUserDataDir,
       CANTALICE_SMOKE_TEST: 'verify-restored'
     });
-    assert.strictEqual(verifyRestoredRun.code, 0, 'Execução 4 (verify-restored) deve encerrar com código 0');
+    assert.strictEqual(verifyRestoredRun.code, 0, 'Execução 5 (verify-restored) deve encerrar com código 0');
     const verifyRestoredResult = parseSmokeResult(verifyRestoredRun.stdout);
     assert.strictEqual(verifyRestoredResult.ok, true, `Smoke verify-restored falhou: ${JSON.stringify(verifyRestoredResult)}`);
     assert.strictEqual(verifyRestoredResult.hasPrice, true, 'Preço do backup restaurado deve persistir após reabrir');

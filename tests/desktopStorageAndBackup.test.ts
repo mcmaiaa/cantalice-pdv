@@ -111,10 +111,25 @@ describe('Persistência Atômica Desktop (DesktopStorage) e Backup (.json)', () 
     const initialPdv = {
       state: {
         orders: [{ id: 1, code: '#001', date: '19/11/2026', time: '19:45', status: 'PENDING', items: [], total: 20 }],
+        closedSessions: [
+          {
+            id: 'caixa-prev-1',
+            closedAt: 1700000000000,
+            closedDate: '18/11/2026',
+            closedTime: '22:00',
+            ordersCount: 1,
+            paidCount: 1,
+            pendingCount: 0,
+            totalAmount: 25,
+            paidAmount: 25,
+            orders: [{ id: 1, code: '#001', date: '18/11/2026', time: '21:10', status: 'PAID', paymentMethod: 'Pix', items: [], total: 25 }]
+          }
+        ],
         nextOrderSequence: 2,
         currentPricePerKg: 64.9,
         products: [{ id: 'p1', name: 'Copo 500ml', description: 'Completo', price: 22, icon: 'fa-glass-water', badge: '500 ml', colorClass: 'bg-purple-100 text-purple-800' }],
-        sheetWebhookUrl: 'https://script.google.com/macros/s/abc/exec'
+        sheetWebhookUrl: 'https://script.google.com/macros/s/abc/exec',
+        sheetViewUrl: 'https://docs.google.com/spreadsheets/d/abc/edit'
       },
       version: 0
     };
@@ -145,7 +160,10 @@ describe('Persistência Atômica Desktop (DesktopStorage) e Backup (.json)', () 
 
       assert.strictEqual(restoredPdv.state.currentPricePerKg, 64.9);
       assert.strictEqual(restoredPdv.state.orders[0].code, '#001');
+      assert.strictEqual(restoredPdv.state.closedSessions.length, 1);
+      assert.strictEqual(restoredPdv.state.closedSessions[0].id, 'caixa-prev-1');
       assert.strictEqual(restoredPdv.state.products[0].name, 'Copo 500ml');
+      assert.strictEqual(restoredPdv.state.sheetViewUrl, 'https://docs.google.com/spreadsheets/d/abc/edit');
       assert.strictEqual(restoredQueue.length, 1);
     } finally {
       fs.rmSync(cleanDir, { recursive: true, force: true });

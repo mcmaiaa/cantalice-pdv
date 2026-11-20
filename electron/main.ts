@@ -415,7 +415,19 @@ async function runSmokeTest(win: BrowserWindow, mode: string): Promise<void> {
           });
           state.setSimulatedWeight(400);
           state.addSelfServiceToComanda();
+          const addedProduct = store.getState().products.find((p) => p.name === 'Açaí Teste Desktop');
+          if (addedProduct) {
+            state.addFixedProductToComanda(addedProduct.id);
+          }
           const createdOrder = state.finalizeNewOrder();
+          if (createdOrder) {
+            store.getState().markOrderAsPaid(createdOrder.id, 'Pix');
+            store.setState((prev) => ({
+              orders: prev.orders.map((o) =>
+                o.id === createdOrder.id ? { ...o, paidAt: Date.now() - 3 * 60 * 60 * 1000 } : o
+              )
+            }));
+          }
           state.setSheetWebhookUrl('https://script.google.com/macros/s/test-smoke/exec');
           state.setSheetViewUrl('https://docs.google.com/spreadsheets/d/test-smoke/edit');
 
@@ -477,17 +489,122 @@ async function runSmokeTest(win: BrowserWindow, mode: string): Promise<void> {
           const hasSheetViewUrl = state.sheetViewUrl === 'https://docs.google.com/spreadsheets/d/test-smoke/edit';
           const domShowsOrder = document.body.innerText.includes('#001');
 
+          const closeBtn = Array.from(document.querySelectorAll('button')).find((btn) =>
+            btn.textContent?.includes('Encerrar caixa')
+          );
+          if (!closeBtn) {
+            return { ok: false, error: 'Botão Encerrar caixa não encontrado' };
+          }
+
+          // 1) Testa cancelamento do encerramento de caixa
+          closeBtn.click();
+          await sleep(100);
+          const hasConfirmPromptText = document.body.innerText.includes(
+            'Tem certeza que deseja encerrar o caixa? Após o encerramento, as vendas serão removidas da tela para iniciar um novo caixa.'
+          );
+          const cancelBtn = Array.from(document.querySelectorAll('button')).find(
+            (btn) => btn.textContent?.trim() === 'Cancelar'
+          );
+          if (!cancelBtn) {
+            return { ok: false, error: 'Botão Cancelar do modal de encerramento não encontrado' };
+          }
+          cancelBtn.click();
+          await sleep(100);
+          const keptOrderAfterCancel =
+            store.getState().orders.length === 1 && document.body.innerText.includes('#001');
+
+          // 2) Testa confirmação do encerramento de caixa
+          const closeBtnAgain = Array.from(document.querySelectorAll('button')).find((btn) =>
+            btn.textContent?.includes('Encerrar caixa')
+          );
+          if (!closeBtnAgain) {
+            return { ok: false, error: 'Botão Encerrar caixa não encontrado após cancelar' };
+          }
+          closeBtnAgain.click();
+          await sleep(100);
+          const confirmCloseBtn = Array.from(document.querySelectorAll('button')).find((btn) =>
+            btn.textContent?.includes('Sim, encerrar caixa')
+          );
+          if (!confirmCloseBtn) {
+            return { ok: false, error: 'Botão Sim, encerrar caixa não encontrado' };
+          }
+          confirmCloseBtn.click();
+          await sleep(150);
+
+          const afterClose = store.getState();
+          const closedCleanly =
+            afterClose.orders.length === 0 &&
+            afterClose.nextOrderSequence === 1 &&
+            afterClose.closedSessions.length === 1 &&
+            afterClose.closedSessions[0].orders.some((o) => o.code === '#001') &&
+            afterClose.currentPricePerKg === 72.5 &&
+            afterClose.products.some((p) => p.name === 'Açaí Teste Desktop') &&
+            document.body.innerText.includes('Todas as vendas foram adicionadas à planilha');
+
           return {
-            ok: hasOrder && hasProduct && hasPrice && hasWebhook && hasSheetViewUrl && domShowsOrder,
+            ok:
+              hasOrder &&
+              hasProduct &&
+              hasPrice &&
+              hasWebhook &&
+              hasSheetViewUrl &&
+              domShowsOrder &&
+              hasConfirmPromptText &&
+              keptOrderAfterCancel &&
+              closedCleanly,
             hasOrder,
             hasProduct,
             hasPrice,
             hasWebhook,
             hasSheetViewUrl,
             domShowsOrder,
-            pricePerKg: state.currentPricePerKg,
-            ordersCount: state.orders.length,
-            productsCount: state.products.length
+            hasConfirmPromptText,
+            keptOrderAfterCancel,
+            closedCleanly,
+            pricePerKg: afterClose.currentPricePerKg,
+            ordersCount: afterClose.orders.length,
+            closedSessionsCount: afterClose.closedSessions.length,
+            productsCount: afterClose.products.length
+          };
+        })()
+      `);
+      console.log(`SMOKE_RESULT:${JSON.stringify(result)}`);
+      app.exit(result?.ok ? 0 : 1);
+      return;
+    }
+
+    if (mode === 'verify-closed') {
+      const result = await win.webContents.executeJavaScript(`
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          for (let i = 0; i < 50; i++) {
+            if (window.__CANTALICE_STORE__ && document.body.innerText.includes('Nenhum pedido no caixa atual.')) {
+              break;
+            }
+            await sleep(100);
+          }
+          const store = window.__CANTALICE_STORE__;
+          if (!store) {
+            return { ok: false, error: 'Store não inicializada em verify-closed' };
+          }
+          const state = store.getState();
+          const emptyCurrentBox = state.orders.length === 0 && state.nextOrderSequence === 1;
+          const hasHistory =
+            state.closedSessions.length === 1 &&
+            state.closedSessions[0].orders.some((o) => o.code === '#001');
+          const keptCatalogAndSettings =
+            state.currentPricePerKg === 72.5 &&
+            state.products.some((p) => p.name === 'Açaí Teste Desktop') &&
+            state.sheetWebhookUrl === 'https://script.google.com/macros/s/test-smoke/exec' &&
+            state.sheetViewUrl === 'https://docs.google.com/spreadsheets/d/test-smoke/edit';
+          const domShowsEmptyBox = document.body.innerText.includes('Nenhum pedido no caixa atual.');
+
+          return {
+            ok: emptyCurrentBox && hasHistory && keptCatalogAndSettings && domShowsEmptyBox,
+            emptyCurrentBox,
+            hasHistory,
+            keptCatalogAndSettings,
+            domShowsEmptyBox
           };
         })()
       `);
