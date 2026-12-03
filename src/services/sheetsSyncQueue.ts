@@ -4,7 +4,7 @@ import { getPersistentItem, removePersistentItem, setPersistentItem } from './pe
 
 export type SheetQueueAction =
   | { type: 'SEND_ORDER'; order: Order; webhookUrl: string }
-  | { type: 'REMOVE_ORDER'; orderCode: string; webhookUrl: string }
+  | { type: 'REMOVE_ORDER'; orderCode: string; orderDate?: string; webhookUrl: string }
   | { type: 'SYNC_CATALOG'; pricePerKg: number; products: FixedProduct[]; webhookUrl: string };
 
 export interface SheetQueueItem {

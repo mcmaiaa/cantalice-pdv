@@ -12,6 +12,7 @@ export const OrdersBoardView: React.FC = () => {
   const openConfirmModal = useStore((state) => state.openConfirmModal);
   const closeCashRegister = useStore((state) => state.closeCashRegister);
   const lastClosureMessage = useStore((state) => state.lastClosureMessage);
+  const lastClosureVariant = useStore((state) => state.lastClosureVariant);
   const clearLastClosureMessage = useStore((state) => state.clearLastClosureMessage);
 
   const totalCount = orders.length;
@@ -130,15 +131,39 @@ export const OrdersBoardView: React.FC = () => {
         {lastClosureMessage && (
           <div
             role="status"
-            className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl px-5 py-4 flex items-center justify-between gap-4 shadow-xs animate-fade-in"
+            className={`border-2 rounded-2xl px-5 py-4 flex items-center justify-between gap-4 shadow-xs animate-fade-in ${
+              lastClosureVariant === 'warning'
+                ? 'bg-amber-50 border-amber-300'
+                : 'bg-emerald-50 border-emerald-300'
+            }`}
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg shrink-0 shadow-xs">
-                <i className="fa-solid fa-circle-check"></i>
+              <div
+                className={`w-10 h-10 rounded-xl text-white flex items-center justify-center text-lg shrink-0 shadow-xs ${
+                  lastClosureVariant === 'warning' ? 'bg-amber-600' : 'bg-emerald-600'
+                }`}
+              >
+                <i
+                  className={`fa-solid ${
+                    lastClosureVariant === 'warning'
+                      ? 'fa-triangle-exclamation'
+                      : 'fa-circle-check'
+                  }`}
+                ></i>
               </div>
               <div>
-                <p className="font-extrabold text-sm text-emerald-950">{lastClosureMessage}</p>
-                <p className="text-xs text-emerald-800 mt-0.5">
+                <p
+                  className={`font-extrabold text-sm ${
+                    lastClosureVariant === 'warning' ? 'text-amber-950' : 'text-emerald-950'
+                  }`}
+                >
+                  {lastClosureMessage}
+                </p>
+                <p
+                  className={`text-xs mt-0.5 ${
+                    lastClosureVariant === 'warning' ? 'text-amber-800' : 'text-emerald-800'
+                  }`}
+                >
                   O caixa encerrado foi salvo no histórico. Você já pode iniciar um novo expediente.
                 </p>
               </div>
@@ -146,7 +171,11 @@ export const OrdersBoardView: React.FC = () => {
             <button
               type="button"
               onClick={clearLastClosureMessage}
-              className="w-8 h-8 rounded-lg hover:bg-emerald-200/70 text-emerald-800 flex items-center justify-center transition cursor-pointer shrink-0"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition cursor-pointer shrink-0 ${
+                lastClosureVariant === 'warning'
+                  ? 'hover:bg-amber-200/70 text-amber-800'
+                  : 'hover:bg-emerald-200/70 text-emerald-800'
+              }`}
               title="Fechar aviso"
             >
               <i className="fa-solid fa-xmark"></i>

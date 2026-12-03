@@ -16,11 +16,13 @@ import {
   NewProductPayload,
   ScaleConnectionStatus,
   ScaleReading,
-  ClosedCashRegisterSession
+  ClosedCashRegisterSession,
+  ClosureNoticeVariant
 } from './types';
 import {
   roundCurrency,
   formatOrderCode,
+  formatSheetSaleId,
   getCurrentBRDateTime,
   generateUid,
   calculateSelfServiceValue
@@ -34,6 +36,7 @@ import { scaleSerialService } from './services/scaleSerialService';
 
 let scaleListenersInitialized = false;
 import {
+  getOrderSheetId,
   isValidWebhookUrl,
   removeOrderFromGoogleSheet,
   sendOrderToGoogleSheet,
@@ -41,10 +44,108 @@ import {
 } from './services/sheetsService';
 import {
   getPendingCount,
+  isOnline,
   subscribeQueue,
   initSheetSyncAutoProcessing,
   updatePendingQueueWebhookUrl
 } from './services/sheetsSyncQueue';
+
+export interface CashClosureFeedback {
+  message: string;
+  variant: ClosureNoticeVariant;
+  toastType: 'paid' | 'warning';
+}
+
+export function buildCashClosureFeedback(params: {
+  hasWebhook: boolean;
+  isOnlineNow: boolean;
+  pendingSyncCount: number;
+  paidCount: number;
+  pendingCount: number;
+}): CashClosureFeedback {
+  const { hasWebhook, isOnlineNow, pendingSyncCount, paidCount, pendingCount } = params;
+
+  if (!hasWebhook) {
+    if (pendingCount > 0) {
+      return {
+        variant: 'warning',
+        toastType: 'warning',
+        message: `Caixa encerrado localmente (${paidCount} ${
+          paidCount === 1 ? 'pago' : 'pagos'
+        } e ${pendingCount} ${
+          pendingCount === 1 ? 'pendente' : 'pendentes'
+        }). Planilha Google Sheets não configurada.`
+      };
+    }
+    return {
+      variant: 'success',
+      toastType: 'paid',
+      message: `Caixa encerrado localmente e salvo no histórico (${paidCount} ${
+        paidCount === 1 ? 'venda paga' : 'vendas pagas'
+      }). Planilha Google Sheets não configurada.`
+    };
+  }
+
+  if (pendingSyncCount > 0 || !isOnlineNow) {
+    if (pendingCount > 0) {
+      return {
+        variant: 'warning',
+        toastType: 'warning',
+        message: `Caixa encerrado. ${
+          pendingSyncCount > 0
+            ? `Há ${pendingSyncCount} ${
+                pendingSyncCount === 1 ? 'envio pendente' : 'envios pendentes'
+              } na fila da planilha`
+            : 'Os envios aguardam conexão com a planilha'
+        } e ${pendingCount} ${
+          pendingCount === 1
+            ? 'pedido ficou pendente de pagamento'
+            : 'pedidos ficaram pendentes de pagamento'
+        }.`
+      };
+    }
+    return {
+      variant: 'warning',
+      toastType: 'warning',
+      message: `Caixa encerrado! ${
+        pendingSyncCount > 0
+          ? `${pendingSyncCount} ${
+              pendingSyncCount === 1 ? 'item aguarda' : 'itens aguardam'
+            } sincronização automática`
+          : 'Os envios pendentes serão sincronizados'
+      } com a planilha assim que a conexão estiver disponível.`
+    };
+  }
+
+  if (pendingCount > 0) {
+    if (paidCount > 0) {
+      return {
+        variant: 'warning',
+        toastType: 'warning',
+        message: `Caixa encerrado. ${paidCount} ${
+          paidCount === 1 ? 'venda paga foi enviada' : 'vendas pagas foram enviadas'
+        } à planilha; ${pendingCount} ${
+          pendingCount === 1
+            ? 'pedido pendente não foi enviado'
+            : 'pedidos pendentes não foram enviados'
+        }.`
+      };
+    }
+    return {
+      variant: 'warning',
+      toastType: 'warning',
+      message: `Caixa encerrado com ${pendingCount} ${
+        pendingCount === 1 ? 'pedido pendente' : 'pedidos pendentes'
+      }. Nenhuma venda foi enviada à planilha.`
+    };
+  }
+
+  return {
+    variant: 'success',
+    toastType: 'paid',
+    message: 'Todas as vendas foram adicionadas à planilha.'
+  };
+}
 
 export interface ConfirmModalConfig {
   title: string;
@@ -90,6 +191,7 @@ interface AppStore {
   // Tela 1: Quadro de Pedidos
   orders: Order[];
   nextOrderSequence: number;
+  cashSessionSequence: number;
   currentFilter: OrderFilter;
   setFilter: (filter: OrderFilter) => void;
   markOrderAsPaid: (orderId: number, paymentMethod?: string) => void;
@@ -99,6 +201,7 @@ interface AppStore {
   openCashHistory: () => void;
   closeCashHistory: () => void;
   lastClosureMessage: string | null;
+  lastClosureVariant: ClosureNoticeVariant;
   clearLastClosureMessage: () => void;
   closeCashRegister: () => ClosedCashRegisterSession | null;
   paymentModalOrderId: number | null;
@@ -176,7 +279,8 @@ export const useStore = create<AppStore>()(
       addToast: (message, type = 'success', durationMs = 3000) => {
         const id = generateUid();
         set((state) => ({ toasts: [...state.toasts, { id, message, type }] }));
-        setTimeout(() => get().removeToast(id), durationMs);
+        const timer = setTimeout(() => get().removeToast(id), durationMs);
+        (timer as unknown as { unref?: () => void })?.unref?.();
       },
       removeToast: (id) =>
         set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
@@ -260,6 +364,7 @@ export const useStore = create<AppStore>()(
 
       orders: [],
       nextOrderSequence: 1,
+      cashSessionSequence: 1,
       currentFilter: 'ALL',
       setFilter: (filter) => set({ currentFilter: filter }),
       paymentModalOrderId: null,
@@ -270,6 +375,9 @@ export const useStore = create<AppStore>()(
         if (!order) return;
         const paidOrder: Order = {
           ...order,
+          sheetSaleId:
+            order.sheetSaleId ||
+            formatSheetSaleId(order.date, get().cashSessionSequence, order.code),
           status: 'PAID',
           paymentMethod,
           paidAt: Date.now()
@@ -299,7 +407,7 @@ export const useStore = create<AppStore>()(
 
         const webhookUrl = get().sheetWebhookUrl;
         if (webhookUrl) {
-          removeOrderFromGoogleSheet(order.code, webhookUrl);
+          removeOrderFromGoogleSheet(getOrderSheetId(order), webhookUrl, order.date);
         }
       },
       closedSessions: [],
@@ -307,7 +415,8 @@ export const useStore = create<AppStore>()(
       openCashHistory: () => set({ isCashHistoryOpen: true }),
       closeCashHistory: () => set({ isCashHistoryOpen: false }),
       lastClosureMessage: null,
-      clearLastClosureMessage: () => set({ lastClosureMessage: null }),
+      lastClosureVariant: 'success',
+      clearLastClosureMessage: () => set({ lastClosureMessage: null, lastClosureVariant: 'success' }),
       closeCashRegister: () => {
         const orders = get().orders;
         if (orders.length === 0) return null;
@@ -331,18 +440,28 @@ export const useStore = create<AppStore>()(
           orders: JSON.parse(JSON.stringify(orders)) as Order[]
         };
 
+        const feedback = buildCashClosureFeedback({
+          hasWebhook: Boolean(get().sheetWebhookUrl),
+          isOnlineNow: isOnline(),
+          pendingSyncCount: getPendingCount(),
+          paidCount: paidOrders.length,
+          pendingCount
+        });
+
         set((state) => ({
           closedSessions: [session, ...state.closedSessions],
           orders: [],
           nextOrderSequence: 1,
+          cashSessionSequence: state.cashSessionSequence + 1,
           currentFilter: 'ALL',
           activeModalOrderId: null,
           paymentModalOrderId: null,
           editingOrderId: null,
-          lastClosureMessage: 'Todas as vendas foram adicionadas à planilha.'
+          lastClosureMessage: feedback.message,
+          lastClosureVariant: feedback.variant
         }));
 
-        get().addToast('Todas as vendas foram adicionadas à planilha.', 'paid', 5000);
+        get().addToast(feedback.message, feedback.toastType, 5000);
         return session;
       },
 
@@ -534,24 +653,38 @@ export const useStore = create<AppStore>()(
         });
       },
       saveEditingOrder: () => {
-        const { editingOrderId, currentComandaItems, orders } = get();
+        const { editingOrderId, currentComandaItems, orders, sheetWebhookUrl } = get();
         if (!editingOrderId || currentComandaItems.length === 0) return;
         const order = orders.find((o) => o.id === editingOrderId);
         if (!order) return;
         const total = roundCurrency(
           currentComandaItems.reduce((acc, item) => acc + item.subtotal, 0)
         );
+        const updatedOrder: Order = {
+          ...order,
+          items: [...currentComandaItems],
+          total
+        };
         set((state) => ({
           orders: state.orders.map((o) =>
-            o.id === editingOrderId
-              ? { ...o, items: [...currentComandaItems], total }
-              : o
+            o.id === editingOrderId ? updatedOrder : o
           ),
           editingOrderId: null,
           currentComandaItems: [],
           activeView: 'ORDERS_BOARD'
         }));
-        get().addToast(`Alterações do Pedido ${order.code} salvas com sucesso!`, 'success');
+
+        if (updatedOrder.status === 'PAID' && sheetWebhookUrl) {
+          void sendOrderToGoogleSheet(updatedOrder, sheetWebhookUrl);
+          get().addToast(
+            isOnline()
+              ? `Alterações do Pedido ${order.code} salvas e atualizadas na planilha!`
+              : `Alterações do Pedido ${order.code} salvas! Atualização da planilha na fila offline.`,
+            isOnline() ? 'success' : 'warning'
+          );
+        } else {
+          get().addToast(`Alterações do Pedido ${order.code} salvas com sucesso!`, 'success');
+        }
       },
       cancelEditingOrder: () => {
         set({
@@ -589,7 +722,7 @@ export const useStore = create<AppStore>()(
       },
       clearComandaItems: () => set({ currentComandaItems: [] }),
       finalizeNewOrder: () => {
-        const { editingOrderId, currentComandaItems, nextOrderSequence } = get();
+        const { editingOrderId, currentComandaItems, nextOrderSequence, cashSessionSequence } = get();
         if (editingOrderId !== null) {
           get().saveEditingOrder();
           return null;
@@ -597,12 +730,14 @@ export const useStore = create<AppStore>()(
         if (currentComandaItems.length === 0) return null;
 
         const { date, time } = getCurrentBRDateTime();
+        const code = formatOrderCode(nextOrderSequence);
         const total = roundCurrency(
           currentComandaItems.reduce((acc, item) => acc + item.subtotal, 0)
         );
         const newOrder: Order = {
           id: nextOrderSequence,
-          code: formatOrderCode(nextOrderSequence),
+          code,
+          sheetSaleId: formatSheetSaleId(date, cashSessionSequence, code),
           date,
           time,
           status: 'PENDING',
@@ -615,7 +750,8 @@ export const useStore = create<AppStore>()(
           nextOrderSequence: state.nextOrderSequence + 1,
           currentComandaItems: [],
           activeView: 'ORDERS_BOARD',
-          lastClosureMessage: null
+          lastClosureMessage: null,
+          lastClosureVariant: 'success'
         }));
 
         get().addToast(`Pedido ${newOrder.code} salvo com sucesso!`, 'success');
@@ -636,6 +772,7 @@ export const useStore = create<AppStore>()(
         orders: state.orders,
         closedSessions: state.closedSessions,
         nextOrderSequence: state.nextOrderSequence,
+        cashSessionSequence: state.cashSessionSequence,
         currentPricePerKg: state.currentPricePerKg,
         products: state.products,
         sheetWebhookUrl: state.sheetWebhookUrl,
@@ -649,6 +786,9 @@ export const useStore = create<AppStore>()(
         }
         if (state && !Array.isArray(state.closedSessions)) {
           state.closedSessions = [];
+        }
+        if (state && (typeof state.cashSessionSequence !== 'number' || state.cashSessionSequence < 1)) {
+          state.cashSessionSequence = (Array.isArray(state.closedSessions) ? state.closedSessions.length : 0) + 1;
         }
       }
     }

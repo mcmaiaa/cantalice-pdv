@@ -40,3 +40,16 @@ export function calculateSelfServiceValue(weightGrams: number, pricePerKg: numbe
   const weightKg = weightGrams / 1000;
   return roundCurrency(weightKg * pricePerKg);
 }
+
+export function formatSheetSaleId(
+  dateBR: string,
+  cashSessionSequence: number,
+  orderCode: string
+): string {
+  const parts = dateBR.split('/');
+  const dateStamp =
+    parts.length === 3 ? `${parts[2]}${parts[1]}${parts[0]}` : dateBR.replace(/\D/g, '');
+  const sessionNum = Math.max(1, Math.trunc(cashSessionSequence) || 1);
+  const sessionTag = `C${String(sessionNum).padStart(2, '0')}`;
+  return `${dateStamp}-${sessionTag}-${orderCode}`;
+}

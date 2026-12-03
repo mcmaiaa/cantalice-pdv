@@ -266,6 +266,7 @@ export const SettingsModal: React.FC = () => {
         orders: storeState.orders,
         closedSessions: storeState.closedSessions,
         nextOrderSequence: storeState.nextOrderSequence,
+        cashSessionSequence: storeState.cashSessionSequence,
         currentPricePerKg: storeState.currentPricePerKg,
         products: storeState.products,
         sheetWebhookUrl: storeState.sheetWebhookUrl,

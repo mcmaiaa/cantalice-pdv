@@ -54,7 +54,11 @@ function doPost(e) {
 
     // 2. Reversão de Pagamento: remove o pedido da aba "Vendas"
     if (payload.removeOrderId) {
-      const removed = removeOrderFromVendasSheet(sheet, payload.removeOrderId);
+      const removed = removeOrderFromVendasSheet(
+        sheet,
+        payload.removeOrderId,
+        payload.removeOrderDate
+      );
       return createJsonResponse({
         status: 'success',
         removedRows: removed
@@ -70,7 +74,7 @@ function doPost(e) {
 
     // Garante que não existam linhas antigas do mesmo pedido antes de inserir
     if (rows[0] && rows[0].idVenda) {
-      removeOrderFromVendasSheet(sheet, rows[0].idVenda);
+      removeOrderFromVendasSheet(sheet, rows[0].idVenda, rows[0].data);
     }
 
     // Procura a primeira linha com a Coluna A (ID Venda) vazia a partir da linha 2
@@ -112,23 +116,46 @@ function doPost(e) {
 }
 
 /**
- * Remove todas as linhas de um pedido (pelo ID Venda na Coluna A) e reorganiza as linhas restantes sem buracos
+ * Normaliza o valor da célula de data (Coluna B) para DD/MM/AAAA
  */
-function removeOrderFromVendasSheet(sheet, orderId) {
+function normalizeDateCell(value, displayValue) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'dd/MM/yyyy');
+  }
+  return String(displayValue || value || '').trim();
+}
+
+/**
+ * Remove todas as linhas de um pedido (pelo ID Venda na Coluna A) e reorganiza as linhas restantes sem buracos.
+ * Para IDs legados curtos (ex: "#001"), também exige correspondência da data quando informada,
+ * evitando apagar vendas de dias anteriores.
+ */
+function removeOrderFromVendasSheet(sheet, orderId, orderDate) {
   const maxRow = Math.max(sheet.getLastRow(), 1);
   if (maxRow <= 1) return 0;
 
   const targetId = String(orderId).trim();
+  const targetDate = orderDate ? String(orderDate).trim() : '';
+  const isLegacyShortId = /^#\d+$/.test(targetId);
+
   const dataRange = sheet.getRange(2, 1, maxRow - 1, HEADERS.length);
   const allValues = dataRange.getValues();
+  const allDisplayValues = dataRange.getDisplayValues();
 
   const keptRows = [];
   var removedCount = 0;
 
   for (var i = 0; i < allValues.length; i++) {
-    var rowId = String(allValues[i][0]).trim();
+    var rowId = String(allDisplayValues[i][0] || allValues[i][0] || '').trim();
     if (rowId === '') continue;
-    if (rowId === targetId) {
+
+    var matchesId = rowId === targetId;
+    var matchesDate = true;
+    if (isLegacyShortId && targetDate !== '') {
+      matchesDate = normalizeDateCell(allValues[i][1], allDisplayValues[i][1]) === targetDate;
+    }
+
+    if (matchesId && matchesDate) {
       removedCount++;
     } else {
       keptRows.push(allValues[i]);
@@ -293,7 +320,7 @@ function setupVendasSheet() {
   sheet.setRowHeight(1, 38);
   sheet.setFrozenRows(1);
 
-  const widths = [90, 110, 230, 110, 150, 140, 180, 95, 130, 145];
+  const widths = [155, 110, 230, 110, 150, 140, 180, 95, 130, 145];
   widths.forEach(function (w, i) {
     sheet.setColumnWidth(i + 1, w);
   });

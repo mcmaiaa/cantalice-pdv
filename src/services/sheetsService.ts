@@ -29,11 +29,19 @@ export function isValidWebhookUrl(url: string): boolean {
 }
 
 /**
+ * Retorna o identificador único de venda para a planilha (compatível com pedidos legados sem sheetSaleId).
+ */
+export function getOrderSheetId(order: Order): string {
+  return order.sheetSaleId?.trim() || order.code;
+}
+
+/**
  * Monta as linhas do pedido exatamente na estrutura esperada pelo Google Apps Script (aba "Vendas").
  */
 export function buildSheetRowsForOrder(order: Order): SheetSaleRow[] {
   const method = getPaymentMethodByName(order.paymentMethod || 'Pix');
   const feePct = method.fee / 100;
+  const idVenda = getOrderSheetId(order);
 
   return order.items.map((item) => {
     const qty = item.type === 'SELF_SERVICE' ? item.weightGrams / 1000 : item.quantity;
@@ -42,7 +50,7 @@ export function buildSheetRowsForOrder(order: Order): SheetSaleRow[] {
     const feeVal = roundCurrency(gross * feePct);
 
     return {
-      idVenda: order.code,
+      idVenda,
       data: order.date,
       produto: item.name,
       quantidade: qty,
@@ -62,7 +70,10 @@ export function buildSheetPayload(action: SheetQueueAction): string {
       return JSON.stringify({ rows: buildSheetRowsForOrder(action.order) });
 
     case 'REMOVE_ORDER':
-      return JSON.stringify({ removeOrderId: action.orderCode });
+      return JSON.stringify({
+        removeOrderId: action.orderCode,
+        ...(action.orderDate ? { removeOrderDate: action.orderDate } : {})
+      });
 
     case 'SYNC_CATALOG': {
       const { date, time } = getCurrentBRDateTime();
@@ -136,10 +147,14 @@ export function sendOrderToGoogleSheet(order: Order, webhookUrl: string): Promis
   );
 }
 
-export function removeOrderFromGoogleSheet(orderCode: string, webhookUrl: string): Promise<boolean> {
+export function removeOrderFromGoogleSheet(
+  orderCode: string,
+  webhookUrl: string,
+  orderDate?: string
+): Promise<boolean> {
   if (!orderCode) return Promise.resolve(false);
   return dispatchSheetAction(
-    { type: 'REMOVE_ORDER', orderCode, webhookUrl },
+    { type: 'REMOVE_ORDER', orderCode, ...(orderDate ? { orderDate } : {}), webhookUrl },
     `remoção da venda ${orderCode}`
   );
 }

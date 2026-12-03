@@ -585,11 +585,13 @@ async function runSmokeTest(win: BrowserWindow, mode: string): Promise<void> {
           const closedCleanly =
             afterClose.orders.length === 0 &&
             afterClose.nextOrderSequence === 1 &&
+            afterClose.cashSessionSequence === 2 &&
             afterClose.closedSessions.length === 1 &&
             afterClose.closedSessions[0].orders.some((o) => o.code === '#001') &&
             afterClose.currentPricePerKg === 72.5 &&
             afterClose.products.some((p) => p.name === 'Açaí Teste Desktop') &&
-            document.body.innerText.includes('Todas as vendas foram adicionadas à planilha');
+            Boolean(afterClose.lastClosureMessage) &&
+            document.body.innerText.includes(afterClose.lastClosureMessage);
 
           return {
             ok:

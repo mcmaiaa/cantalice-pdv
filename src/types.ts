@@ -27,6 +27,7 @@ export type OrderStatus = 'PENDING' | 'PAID';
 export interface Order {
   id: number;
   code: string;
+  sheetSaleId?: string;
   date: string;
   time: string;
   status: OrderStatus;
@@ -35,6 +36,8 @@ export interface Order {
   paymentMethod?: string;
   paidAt?: number;
 }
+
+export type ClosureNoticeVariant = 'success' | 'warning';
 
 export type OrderFilter = 'ALL' | 'PENDING' | 'PAID';
 export type ActiveView = 'ORDERS_BOARD' | 'NEW_ORDER';

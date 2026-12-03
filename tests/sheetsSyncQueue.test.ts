@@ -14,15 +14,20 @@ import {
   updatePendingQueueWebhookUrl,
   getLockRemainingMs,
   handleStorageEvent,
+  clearAutoRetryTimer,
   SheetQueueItem
 } from '../src/services/sheetsSyncQueue';
 import {
   sendOrderToGoogleSheet,
   removeOrderFromGoogleSheet,
   syncCatalogToGoogleSheet,
-  buildSheetRowsForOrder
+  buildSheetRowsForOrder,
+  buildSheetPayload,
+  getOrderSheetId
 } from '../src/services/sheetsService';
 import { scaleSerialService } from '../src/services/scaleSerialService';
+import { useStore, buildCashClosureFeedback } from '../src/store';
+import { formatSheetSaleId } from '../src/utils/formatters';
 import { Order, FixedProduct } from '../src/types';
 
 describe('Fila Offline Persistente do Google Sheets (sheetsSyncQueue)', () => {
@@ -643,5 +648,197 @@ describe('Fila Offline Persistente do Google Sheets (sheetsSyncQueue)', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  test('21. formatSheetSaleId e buildSheetRowsForOrder geram IDs únicos por sessão/data e REMOVE_ORDER envia removeOrderDate', () => {
+    const idSessao1 = formatSheetSaleId('03/12/2026', 1, '#001');
+    const idSessao2 = formatSheetSaleId('03/12/2026', 2, '#001');
+    const idOutroDia = formatSheetSaleId('04/12/2026', 1, '#001');
+
+    assert.strictEqual(idSessao1, '20261203-C01-#001');
+    assert.strictEqual(idSessao2, '20261203-C02-#001');
+    assert.strictEqual(idOutroDia, '20261204-C01-#001');
+    assert.notStrictEqual(idSessao1, idSessao2);
+    assert.notStrictEqual(idSessao1, idOutroDia);
+
+    const orderWithSheetId: Order = { ...dummyOrder, sheetSaleId: idSessao1 };
+    assert.strictEqual(getOrderSheetId(orderWithSheetId), idSessao1);
+    const rowsWithUniqueId = buildSheetRowsForOrder(orderWithSheetId);
+    assert.strictEqual(rowsWithUniqueId[0].idVenda, idSessao1);
+
+    const removePayloadJson = buildSheetPayload({
+      type: 'REMOVE_ORDER',
+      orderCode: idSessao1,
+      orderDate: '03/12/2026',
+      webhookUrl: 'https://script.google.com/test'
+    });
+    const parsedRemove = JSON.parse(removePayloadJson);
+    assert.strictEqual(parsedRemove.removeOrderId, idSessao1);
+    assert.strictEqual(parsedRemove.removeOrderDate, '03/12/2026');
+  });
+
+  test('22. Fluxo da store: encerrar caixa preserva sheetSaleId único, edição de pedido pago reenvia à planilha e reversão envia ID único + data', async () => {
+    const originalNavigator = globalThis.navigator;
+    const originalFetch = globalThis.fetch;
+    const fetchPayloads: Array<Record<string, unknown>> = [];
+
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { onLine: true },
+      configurable: true,
+      writable: true
+    });
+    globalThis.fetch = async (_url, init) => {
+      if (init?.body) {
+        fetchPayloads.push(JSON.parse(String(init.body)));
+      }
+      return new Response('ok', { status: 200 });
+    };
+
+    const resetStore = () => {
+      useStore.setState({
+        orders: [],
+        closedSessions: [],
+        nextOrderSequence: 1,
+        cashSessionSequence: 1,
+        currentFilter: 'ALL',
+        currentComandaItems: [],
+        editingOrderId: null,
+        activeModalOrderId: null,
+        paymentModalOrderId: null,
+        sheetWebhookUrl: '',
+        lastClosureMessage: null,
+        lastClosureVariant: 'success',
+        toasts: []
+      });
+    };
+
+    resetStore();
+
+    try {
+      const store = useStore.getState();
+      useStore.setState({ sheetWebhookUrl: 'https://script.google.com/macros/s/test/exec' });
+
+      // 1) Cria pedido #001 no caixa 1, paga e verifica ID único enviado
+      store.setSimulatedWeight(300);
+      store.addSelfServiceToComanda();
+      const order1 = useStore.getState().finalizeNewOrder();
+      assert.ok(order1);
+      assert.strictEqual(order1.code, '#001');
+      assert.ok(order1.sheetSaleId?.includes('-C01-#001'));
+
+      useStore.getState().markOrderAsPaid(order1.id, 'Pix');
+      await new Promise((r) => setTimeout(r, 20));
+      assert.strictEqual(fetchPayloads.length, 1);
+      const sentRows1 = fetchPayloads[0].rows as Array<{ idVenda: string; valorBruto: number }>;
+      assert.strictEqual(sentRows1[0].idVenda, order1.sheetSaleId);
+
+      // 2) Edita pedido já PAID e salva -> deve reenviar com mesmo sheetSaleId e novo valor
+      useStore.getState().startEditingOrder(order1.id);
+      useStore.getState().addFixedProductToComanda('agua-mineral');
+      useStore.getState().saveEditingOrder();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.strictEqual(fetchPayloads.length, 2, 'Edição de pedido pago deve reenviar para a planilha');
+      const sentRowsEdited = fetchPayloads[1].rows as Array<{ idVenda: string }>;
+      assert.strictEqual(sentRowsEdited.length, 2);
+      assert.strictEqual(sentRowsEdited[0].idVenda, order1.sheetSaleId);
+
+      // 3) Reverter pagamento deve enviar removeOrderId único + removeOrderDate
+      useStore.getState().revertOrderPayment(order1.id);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.strictEqual(fetchPayloads.length, 3);
+      assert.strictEqual(fetchPayloads[2].removeOrderId, order1.sheetSaleId);
+      assert.strictEqual(fetchPayloads[2].removeOrderDate, order1.date);
+
+      // 4) Editar pedido PENDING NÃO deve enviar para a planilha
+      useStore.getState().startEditingOrder(order1.id);
+      useStore.getState().addFixedProductToComanda('agua-mineral');
+      useStore.getState().saveEditingOrder();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.strictEqual(fetchPayloads.length, 3, 'Edição de pedido pendente não deve enviar para a planilha');
+
+      // 5) Encerrar caixa -> reseta código para #001, mas incrementa cashSessionSequence para 2
+      useStore.getState().markOrderAsPaid(order1.id, 'Dinheiro');
+      await new Promise((r) => setTimeout(r, 20));
+      useStore.getState().closeCashRegister();
+      assert.strictEqual(useStore.getState().nextOrderSequence, 1);
+      assert.strictEqual(useStore.getState().cashSessionSequence, 2);
+
+      // Novo pedido #001 no caixa 2 deve ter sheetSaleId distinto do pedido #001 do caixa 1
+      useStore.getState().setSimulatedWeight(400);
+      useStore.getState().addSelfServiceToComanda();
+      const order2 = useStore.getState().finalizeNewOrder();
+      assert.ok(order2);
+      assert.strictEqual(order2.code, '#001');
+      assert.ok(order2.sheetSaleId?.includes('-C02-#001'));
+      assert.notStrictEqual(order2.sheetSaleId, order1.sheetSaleId);
+    } finally {
+      clearAutoRetryTimer();
+      resetStore();
+      Object.defineProperty(globalThis, 'navigator', {
+        value: originalNavigator,
+        configurable: true,
+        writable: true
+      });
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('23. buildCashClosureFeedback reflete fielmente os 4 cenários de encerramento de caixa', () => {
+    const allSynced = buildCashClosureFeedback({
+      hasWebhook: true,
+      isOnlineNow: true,
+      pendingSyncCount: 0,
+      paidCount: 3,
+      pendingCount: 0
+    });
+    assert.strictEqual(allSynced.variant, 'success');
+    assert.strictEqual(allSynced.toastType, 'paid');
+    assert.strictEqual(allSynced.message, 'Todas as vendas foram adicionadas à planilha.');
+
+    const withPendingOrders = buildCashClosureFeedback({
+      hasWebhook: true,
+      isOnlineNow: true,
+      pendingSyncCount: 0,
+      paidCount: 2,
+      pendingCount: 1
+    });
+    assert.strictEqual(withPendingOrders.variant, 'warning');
+    assert.strictEqual(withPendingOrders.toastType, 'warning');
+    assert.ok(withPendingOrders.message.includes('2 vendas pagas'));
+    assert.ok(withPendingOrders.message.includes('1 pedido pendente'));
+
+    const offlineWithQueue = buildCashClosureFeedback({
+      hasWebhook: true,
+      isOnlineNow: false,
+      pendingSyncCount: 2,
+      paidCount: 2,
+      pendingCount: 0
+    });
+    assert.strictEqual(offlineWithQueue.variant, 'warning');
+    assert.strictEqual(offlineWithQueue.toastType, 'warning');
+    assert.ok(offlineWithQueue.message.includes('2 itens aguardam sincronização automática'));
+
+    const noWebhook = buildCashClosureFeedback({
+      hasWebhook: false,
+      isOnlineNow: true,
+      pendingSyncCount: 0,
+      paidCount: 4,
+      pendingCount: 0
+    });
+    assert.strictEqual(noWebhook.variant, 'success');
+    assert.strictEqual(noWebhook.toastType, 'paid');
+    assert.ok(noWebhook.message.includes('Planilha Google Sheets não configurada'));
+
+    const noWebhookWithPending = buildCashClosureFeedback({
+      hasWebhook: false,
+      isOnlineNow: true,
+      pendingSyncCount: 0,
+      paidCount: 1,
+      pendingCount: 2
+    });
+    assert.strictEqual(noWebhookWithPending.variant, 'warning');
+    assert.strictEqual(noWebhookWithPending.toastType, 'warning');
+    assert.ok(noWebhookWithPending.message.includes('1 pago e 2 pendentes'));
+    assert.ok(noWebhookWithPending.message.includes('Planilha Google Sheets não configurada'));
   });
 });
