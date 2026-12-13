@@ -24,7 +24,7 @@ const builtFiles = testFiles.map((entry) => {
   return outFile;
 });
 
-const child = spawn(process.execPath, ['--test', ...builtFiles], {
+const child = spawn(process.execPath, ['--test', '--test-reporter=spec', ...builtFiles], {
   stdio: 'inherit'
 });
 
