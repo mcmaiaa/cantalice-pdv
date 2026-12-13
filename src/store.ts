@@ -17,8 +17,21 @@ import {
   ScaleConnectionStatus,
   ScaleReading,
   ClosedCashRegisterSession,
-  ClosureNoticeVariant
+  ClosureNoticeVariant,
+  PrinterSettings,
+  PrintResult,
+  SelfServiceItem,
+  OrderReceiptPayload
 } from './types';
+import {
+  DEFAULT_PRINTER_SETTINGS,
+  normalizePrinterSettings
+} from './utils/thermalReceiptFormatter';
+import {
+  printOrderReceipt,
+  printTestReceipt,
+  printWeightTicket
+} from './services/printerService';
 import {
   roundCurrency,
   formatOrderCode,
@@ -249,13 +262,31 @@ interface AppStore {
   // Sincronização Offline com Google Sheets
   pendingSyncCount: number;
   initSheetSyncQueue: () => void;
+
+  // Impressora Térmica (Epson / Spooler Windows)
+  printerSettings: PrinterSettings;
+  isPrinting: boolean;
+  updatePrinterSettings: (updates: Partial<PrinterSettings>, silentToast?: boolean) => void;
+  printWeightItem: (
+    item: SelfServiceItem,
+    orderCode: string,
+    options?: { silentSuccess?: boolean; isAuto?: boolean }
+  ) => Promise<PrintResult>;
+  printOrderComanda: (payload: OrderReceiptPayload) => Promise<PrintResult>;
+  printCurrentComanda: () => Promise<PrintResult>;
+  printSavedOrder: (orderId: number) => Promise<PrintResult>;
+  printPrinterTest: () => Promise<PrintResult>;
 }
 
 let isStoreSyncInitialized = false;
 
 export const useStore = create<AppStore>()(
   persist(
-    (set, get) => ({
+    (set, get, api) => {
+      if (typeof document === 'undefined') {
+        (api as { getServerState?: () => AppStore }).getServerState = get;
+      }
+      return {
       activeView: 'ORDERS_BOARD',
       setActiveView: (view) =>
         set((state) => ({
@@ -591,6 +622,18 @@ export const useStore = create<AppStore>()(
           ...(state.isPhysicalScaleActive ? {} : { simulatedWeightGrams: 0 })
         }));
         get().addToast(`Self-service (${item.weightGrams}g) adicionado à comanda!`);
+
+        const stateAfterAdd = get();
+        if (stateAfterAdd.printerSettings.autoPrintWeight) {
+          const editingOrder =
+            stateAfterAdd.editingOrderId !== null
+              ? stateAfterAdd.orders.find((o) => o.id === stateAfterAdd.editingOrderId)
+              : undefined;
+          const orderCode = editingOrder
+            ? editingOrder.code
+            : formatOrderCode(stateAfterAdd.nextOrderSequence);
+          void get().printWeightItem(item, orderCode, { silentSuccess: true, isAuto: true });
+        }
       },
       addFixedProductToComanda: (productId) => {
         const prod = get().products.find((p) => p.id === productId);
@@ -763,8 +806,127 @@ export const useStore = create<AppStore>()(
         if (!get().orders.some((o) => o.id === orderId)) return;
         set({ activeModalOrderId: orderId });
       },
-      closeOrderModal: () => set({ activeModalOrderId: null })
-    }),
+      closeOrderModal: () => set({ activeModalOrderId: null }),
+
+      // Impressora Térmica
+      printerSettings: { ...DEFAULT_PRINTER_SETTINGS },
+      isPrinting: false,
+      updatePrinterSettings: (updates, silentToast = false) => {
+        const next = normalizePrinterSettings({
+          ...get().printerSettings,
+          ...updates
+        });
+        set({ printerSettings: next });
+        if (!silentToast) {
+          get().addToast('Configurações da impressora salvas!', 'success');
+        }
+      },
+      printWeightItem: async (item, orderCode, options = {}) => {
+        const { date, time } = getCurrentBRDateTime();
+        const settings = normalizePrinterSettings(get().printerSettings);
+        set({ isPrinting: true });
+        try {
+          const result = await printWeightTicket(
+            { orderCode, date, time, item },
+            settings,
+            { allowWebFallback: !options.isAuto }
+          );
+          if (!result.ok) {
+            get().addToast(
+              result.error || 'Não foi possível imprimir o ticket de pesagem.',
+              'warning'
+            );
+          } else if (!options.silentSuccess) {
+            get().addToast(`Ticket de pesagem (${item.weightGrams}g) enviado para impressão!`, 'success');
+          }
+          return result;
+        } finally {
+          set({ isPrinting: false });
+        }
+      },
+      printOrderComanda: async (payload) => {
+        if (!payload.items || payload.items.length === 0) {
+          const error = 'Adicione ao menos um item na comanda antes de imprimir.';
+          get().addToast(error, 'warning');
+          return { ok: false, error };
+        }
+        const settings = normalizePrinterSettings(get().printerSettings);
+        set({ isPrinting: true });
+        try {
+          const result = await printOrderReceipt(payload, settings, { allowWebFallback: true });
+          if (!result.ok) {
+            get().addToast(
+              result.error || `Não foi possível imprimir a comanda ${payload.code}.`,
+              'warning'
+            );
+          } else {
+            get().addToast(`Comanda ${payload.code} enviada para impressão!`, 'success');
+          }
+          return result;
+        } finally {
+          set({ isPrinting: false });
+        }
+      },
+      printCurrentComanda: async () => {
+        const { currentComandaItems, editingOrderId, orders, nextOrderSequence } = get();
+        if (currentComandaItems.length === 0) {
+          const error = 'A comanda está vazia. Adicione itens antes de imprimir.';
+          get().addToast(error, 'warning');
+          return { ok: false, error };
+        }
+        const editingOrder =
+          editingOrderId !== null ? orders.find((o) => o.id === editingOrderId) : undefined;
+        const { date, time } = getCurrentBRDateTime();
+        const total = roundCurrency(
+          currentComandaItems.reduce((acc, item) => acc + item.subtotal, 0)
+        );
+        return await get().printOrderComanda({
+          code: editingOrder ? editingOrder.code : formatOrderCode(nextOrderSequence),
+          date: editingOrder ? editingOrder.date : date,
+          time: editingOrder ? editingOrder.time : time,
+          status: editingOrder ? editingOrder.status : 'PENDING',
+          paymentMethod: editingOrder?.paymentMethod,
+          items: currentComandaItems,
+          total
+        });
+      },
+      printSavedOrder: async (orderId) => {
+        const order = get().orders.find((o) => o.id === orderId);
+        if (!order) {
+          const error = 'Pedido não encontrado para impressão.';
+          get().addToast(error, 'warning');
+          return { ok: false, error };
+        }
+        return await get().printOrderComanda({
+          code: order.code,
+          date: order.date,
+          time: order.time,
+          status: order.status,
+          paymentMethod: order.paymentMethod,
+          items: order.items,
+          total: order.total
+        });
+      },
+      printPrinterTest: async () => {
+        const settings = normalizePrinterSettings(get().printerSettings);
+        set({ isPrinting: true });
+        try {
+          const result = await printTestReceipt(settings, { allowWebFallback: true });
+          if (!result.ok) {
+            get().addToast(
+              result.error || 'Falha ao enviar cupom de teste para a impressora.',
+              'warning'
+            );
+          } else {
+            get().addToast('Cupom de teste enviado para a impressora!', 'success');
+          }
+          return result;
+        } finally {
+          set({ isPrinting: false });
+        }
+      }
+    };
+    },
     {
       name: 'cantalice_pdv_storage',
       storage: createJSONStorage(() => appStateStorage),
@@ -776,7 +938,8 @@ export const useStore = create<AppStore>()(
         currentPricePerKg: state.currentPricePerKg,
         products: state.products,
         sheetWebhookUrl: state.sheetWebhookUrl,
-        sheetViewUrl: state.sheetViewUrl
+        sheetViewUrl: state.sheetViewUrl,
+        printerSettings: state.printerSettings
       }),
       onRehydrateStorage: () => (state) => {
         if (state && state.products) {
@@ -789,6 +952,9 @@ export const useStore = create<AppStore>()(
         }
         if (state && (typeof state.cashSessionSequence !== 'number' || state.cashSessionSequence < 1)) {
           state.cashSessionSequence = (Array.isArray(state.closedSessions) ? state.closedSessions.length : 0) + 1;
+        }
+        if (state) {
+          state.printerSettings = normalizePrinterSettings(state.printerSettings);
         }
       }
     }
