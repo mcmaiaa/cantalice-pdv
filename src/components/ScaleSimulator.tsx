@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { formatBRL, calculateSelfServiceValue } from '../utils/formatters';
+import { isDesktopRuntime } from '../services/persistentStorage';
 
 export const ScaleSimulator: React.FC = () => {
   const simulatedWeightGrams = useStore((state) => state.simulatedWeightGrams);
@@ -18,6 +19,14 @@ export const ScaleSimulator: React.FC = () => {
   const connectPhysicalScale = useStore((state) => state.connectPhysicalScale);
   const disconnectPhysicalScale = useStore((state) => state.disconnectPhysicalScale);
   const initPhysicalScaleAutoConnect = useStore((state) => state.initPhysicalScaleAutoConnect);
+  const printerSettings = useStore((state) => state.printerSettings);
+  const isDesktop = isDesktopRuntime();
+  const hasConfiguredPrinter = Boolean(printerSettings.printerName.trim());
+  const printerStatusLabel = !hasConfiguredPrinter
+    ? 'Impressora não configurada'
+    : printerSettings.autoPrintWeight
+    ? `Impressora: ${printerSettings.printerName} (Auto • ${printerSettings.weightCopies} ${printerSettings.weightCopies === 1 ? 'via' : 'vias'})`
+    : `Impressora: ${printerSettings.printerName} (Manual)`;
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [isScaleBarMinimized, setIsScaleBarMinimized] = useState(false);
@@ -105,6 +114,15 @@ export const ScaleSimulator: React.FC = () => {
               {scaleConnectionStatus === 'CONNECTED'
                 ? 'Balança USB Conectada'
                 : 'Balança USB (Modo Manual)'}
+            </span>
+            <span className="hidden sm:inline text-acai-300">•</span>
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-bold ${
+                hasConfiguredPrinter ? 'text-emerald-300' : 'text-amber-300'
+              }`}
+            >
+              <i className="fa-solid fa-print text-[10px]"></i>
+              <span>{printerStatusLabel}</span>
             </span>
           </div>
           <button
@@ -212,6 +230,20 @@ export const ScaleSimulator: React.FC = () => {
               <span>{scaleErrorMessage}</span>
             </div>
           )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-acai-600/30 text-[11px]">
+            <span
+              className={`inline-flex items-center gap-1.5 font-bold ${
+                hasConfiguredPrinter ? 'text-emerald-300' : 'text-amber-200'
+              }`}
+            >
+              <i className="fa-solid fa-print text-[10px]"></i>
+              <span>{printerStatusLabel}</span>
+            </span>
+            {!hasConfiguredPrinter && !isDesktop && (
+              <span className="text-acai-200/80">Modo navegador (impressão sob demanda)</span>
+            )}
+          </div>
         </div>
       )}
 
