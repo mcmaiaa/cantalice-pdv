@@ -103,7 +103,7 @@ Proof: run unit | ✔ C19. Backup JSON preserva printerSettings e restaura backu
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none
+- **Dispatched:** Verifier at b1c3f46 (returned: PASS)
 - **Boundary:** C1-C19 testados via `npm test` (42/42 verdes) e `npm run desktop:build` (exit 0)
 - **Abandoned:** none
 - **Walked:** Ambiente headless Linux sem Chrome DevTools ativo (`DevToolsActivePort` ausente); renderização dos 5 componentes verificada via `react-dom/server` em `C1`/`C5`/`C11`/`C13`/`C14`. Passos de verificação manual entregues ao usuário para validação no Windows com impressora Epson física.
