@@ -80,8 +80,39 @@ jobs:
           }
           exit 0
 
-      - name: Gerar instalador e publicar Release no GitHub
+      - name: Gerar instalador Windows
         if: steps.version_check.outputs.should_publish == 'true'
+        run: npm run desktop:dist
+
+      - name: Publicar Release no GitHub
+        if: steps.version_check.outputs.should_publish == 'true'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run desktop:release
+        run: |
+          $ver = "${{ steps.version_check.outputs.version }}"
+          $tag = "${{ steps.version_check.outputs.tag }}"
+          $installer = "release/Acaiteria-Cantalice-PDV-Setup-$ver.exe"
+          $blockmap = "release/Acaiteria-Cantalice-PDV-Setup-$ver.exe.blockmap"
+          $latestYml = "release/latest.yml"
+
+          foreach ($file in @($installer, $blockmap, $latestYml)) {
+            if (-not (Test-Path -LiteralPath $file)) {
+              Write-Error "Arquivo obrigatório da release não encontrado: $file"
+              exit 1
+            }
+          }
+
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view $tag --repo "${{ github.repository }}" --json tagName *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
+
+          if ($releaseExists) {
+            gh release upload $tag $installer $blockmap $latestYml --repo "${{ github.repository }}" --clobber
+          } else {
+            gh release create $tag $installer $blockmap $latestYml --repo "${{ github.repository }}" --title $tag --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Release $tag publicada com sucesso com instalador, blockmap e latest.yml."
