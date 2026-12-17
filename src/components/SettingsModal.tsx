@@ -75,6 +75,7 @@ export const SettingsModal: React.FC = () => {
   // Estado da Senha
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
+  const pinInputRef = useRef<HTMLInputElement | null>(null);
 
   // Estado de Edição do Preço do Quilo e Planilha
   const [editingKgPrice, setEditingKgPrice] = useState<string>(() =>
@@ -82,6 +83,13 @@ export const SettingsModal: React.FC = () => {
   );
   const [editingWebhookUrl, setEditingWebhookUrl] = useState<string>(sheetWebhookUrl);
   const [editingSheetViewUrl, setEditingSheetViewUrl] = useState<string>(sheetViewUrl);
+
+  useEffect(() => {
+    if (isPasswordGateOpen) {
+      setPinInput('');
+      setPinError(false);
+    }
+  }, [isPasswordGateOpen]);
 
   useEffect(() => {
     if (isSettingsOpen) {
@@ -169,7 +177,9 @@ export const SettingsModal: React.FC = () => {
       setEditingKgPrice(currentPricePerKg.toFixed(2).replace('.', ','));
       unlockSettings();
     } else {
+      setPinInput('');
       setPinError(true);
+      pinInputRef.current?.focus();
       addToast('Senha incorreta! Tente novamente.', 'warning');
     }
   };
@@ -461,6 +471,7 @@ export const SettingsModal: React.FC = () => {
           <form onSubmit={handleVerifyPin} className="space-y-4">
             <div>
               <input
+                ref={pinInputRef}
                 type="password"
                 maxLength={8}
                 autoFocus
