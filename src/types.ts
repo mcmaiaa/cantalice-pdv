@@ -91,3 +91,46 @@ export interface ClosedCashRegisterSession {
   paidAmount: number;
   orders: Order[];
 }
+
+export type PrinterPaperWidth = '80mm' | '58mm';
+export type PrinterMode = 'escpos' | 'html';
+
+export interface PrinterSettings {
+  printerName: string;
+  paperWidth: PrinterPaperWidth;
+  mode: PrinterMode;
+  autoPrintWeight: boolean;
+  weightCopies: 1 | 2;
+  autoCut: boolean;
+}
+
+export interface InstalledPrinterInfo {
+  name: string;
+  displayName: string;
+  isDefault: boolean;
+  status?: number;
+  description?: string;
+}
+
+export interface PrintResult {
+  ok: boolean;
+  error?: string;
+  mode?: PrinterMode | 'web';
+}
+
+export interface WeightTicketPayload {
+  orderCode: string;
+  date: string;
+  time: string;
+  item: SelfServiceItem;
+}
+
+export interface OrderReceiptPayload {
+  code: string;
+  date: string;
+  time: string;
+  status: OrderStatus;
+  paymentMethod?: string;
+  items: OrderItem[];
+  total: number;
+}

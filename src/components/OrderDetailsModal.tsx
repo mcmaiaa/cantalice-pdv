@@ -10,6 +10,9 @@ export const OrderDetailsModal: React.FC = () => {
   const openPaymentModal = useStore((state) => state.openPaymentModal);
   const revertOrderPayment = useStore((state) => state.revertOrderPayment);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
+  const printWeightItem = useStore((state) => state.printWeightItem);
+  const printSavedOrder = useStore((state) => state.printSavedOrder);
+  const isPrinting = useStore((state) => state.isPrinting);
 
   if (!activeModalOrderId) return null;
 
@@ -147,7 +150,21 @@ export const OrderDetailsModal: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono font-extrabold text-acai-900">
-                        {formatBRL(item.subtotal)}
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <span>{formatBRL(item.subtotal)}</span>
+                          {item.type === 'SELF_SERVICE' && (
+                            <button
+                              type="button"
+                              disabled={isPrinting}
+                              onClick={() => void printWeightItem(item, order.code)}
+                              className="w-7 h-7 rounded-lg text-acai-700 hover:text-white hover:bg-acai-700 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
+                              title="Reimprimir ticket de peso"
+                              aria-label="Reimprimir ticket de peso"
+                            >
+                              <i className="fa-solid fa-print text-xs"></i>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -186,7 +203,17 @@ export const OrderDetailsModal: React.FC = () => {
             )}
 
             {/* Grade de Botões Ocupando Todo o Card */}
-            <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <button
+                type="button"
+                disabled={isPrinting}
+                onClick={() => void printSavedOrder(order.id)}
+                className="w-full bg-amber-100 hover:bg-amber-200 active:scale-[0.98] text-acai-950 border border-amber-300 font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs disabled:opacity-60"
+              >
+                <i className="fa-solid fa-print"></i>
+                <span>Imprimir comanda</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => startEditingOrder(order.id)}

@@ -124,6 +124,36 @@ const desktopApi = {
         ipcRenderer.removeListener('updater:status-changed', listener);
       };
     }
+  },
+  printer: {
+    listPrinters(): Promise<{
+      ok: boolean;
+      printers: Array<{
+        name: string;
+        displayName: string;
+        isDefault: boolean;
+        status?: number;
+        description?: string;
+      }>;
+      error?: string;
+    }> {
+      return ipcRenderer.invoke('printer:list');
+    },
+    printRaw(payload: {
+      printerName: string;
+      base64Data: string;
+      jobName?: string;
+    }): Promise<{ ok: boolean; error?: string }> {
+      return ipcRenderer.invoke('printer:print-raw', payload);
+    },
+    printHtml(payload: {
+      printerName: string;
+      html: string;
+      paperWidth: '80mm' | '58mm';
+      jobName?: string;
+    }): Promise<{ ok: boolean; error?: string }> {
+      return ipcRenderer.invoke('printer:print-html', payload);
+    }
   }
 };
 

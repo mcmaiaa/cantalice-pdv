@@ -10,6 +10,8 @@ interface OrderCardProps {
 export const OrderCard: React.FC<OrderCardProps> = ({ order }) => {
   const openOrderModal = useStore((state) => state.openOrderModal);
   const openPaymentModal = useStore((state) => state.openPaymentModal);
+  const printSavedOrder = useStore((state) => state.printSavedOrder);
+  const isPrinting = useStore((state) => state.isPrinting);
 
   const isPending = order.status === 'PENDING';
   const maxVisibleItems = 3;
@@ -94,24 +96,41 @@ export const OrderCard: React.FC<OrderCardProps> = ({ order }) => {
           </span>
         </div>
 
-        {isPending ? (
+        <div className="space-y-2">
+          {isPending ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openPaymentModal(order.id);
+              }}
+              className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+            >
+              <i className="fa-solid fa-cash-register"></i>
+              <span>Marcar como pago</span>
+            </button>
+          ) : (
+            <div className="w-full bg-emerald-600/10 border border-emerald-500/30 text-emerald-900 font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 select-none">
+              <i className="fa-solid fa-circle-check text-emerald-600"></i>
+              <span className="truncate">Pagamento confirmado ({order.paymentMethod || 'Pix'})</span>
+            </div>
+          )}
+
           <button
             type="button"
+            disabled={isPrinting}
             onClick={(e) => {
               e.stopPropagation();
-              openPaymentModal(order.id);
+              void printSavedOrder(order.id);
             }}
-            className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+            className={`w-full bg-white/85 hover:bg-white text-acai-900 border ${
+              isPending ? 'border-amber-400/70' : 'border-amber-300'
+            } font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60`}
           >
-            <i className="fa-solid fa-cash-register"></i>
-            <span>Marcar como pago</span>
+            <i className="fa-solid fa-print"></i>
+            <span>Imprimir comanda</span>
           </button>
-        ) : (
-          <div className="w-full bg-emerald-600/10 border border-emerald-500/30 text-emerald-900 font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 select-none">
-            <i className="fa-solid fa-circle-check text-emerald-600"></i>
-            <span className="truncate">Pagamento confirmado ({order.paymentMethod || 'Pix'})</span>
-          </div>
-        )}
+        </div>
       </div>
     </article>
   );

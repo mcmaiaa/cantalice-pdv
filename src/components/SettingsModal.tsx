@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../store';
 import { formatBRL } from '../utils/formatters';
-import { FixedProduct, NewProductPayload } from '../types';
+import { FixedProduct, InstalledPrinterInfo, NewProductPayload } from '../types';
 import {
   isDesktopRuntime,
   resumeAppStatePersistence,
   suspendAppStatePersistence
 } from '../services/persistentStorage';
+import { listInstalledPrinters } from '../services/printerService';
 import type { DesktopUpdateState } from '../types/desktop';
 import {
   buildBackupJson,
@@ -58,11 +59,18 @@ export const SettingsModal: React.FC = () => {
   const deleteProduct = useStore((state) => state.deleteProduct);
   const addToast = useStore((state) => state.addToast);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
+  const printerSettings = useStore((state) => state.printerSettings);
+  const updatePrinterSettings = useStore((state) => state.updatePrinterSettings);
+  const printPrinterTest = useStore((state) => state.printPrinterTest);
+  const isPrinting = useStore((state) => state.isPrinting);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isDesktop = isDesktopRuntime();
-  const desktopDataDir = window.cantaliceDesktop?.dataDir || '';
-  const desktopVersion = window.cantaliceDesktop?.appVersion || '';
+  const desktopDataDir = typeof window !== 'undefined' ? window.cantaliceDesktop?.dataDir || '' : '';
+  const desktopVersion = typeof window !== 'undefined' ? window.cantaliceDesktop?.appVersion || '' : '';
   const [updateState, setUpdateState] = useState<DesktopUpdateState>({ status: 'idle' });
+  const [installedPrinters, setInstalledPrinters] = useState<InstalledPrinterInfo[]>([]);
+  const [isLoadingPrinters, setIsLoadingPrinters] = useState(false);
+  const [printersLoadError, setPrintersLoadError] = useState<string | null>(null);
 
   // Estado da Senha
   const [pinInput, setPinInput] = useState('');
@@ -113,6 +121,31 @@ export const SettingsModal: React.FC = () => {
       unsubscribe();
     };
   }, [isDesktop, isSettingsOpen, desktopVersion, addToast]);
+
+  const refreshInstalledPrinters = async (showErrorToast = false) => {
+    if (!isDesktop) return;
+    setIsLoadingPrinters(true);
+    setPrintersLoadError(null);
+    try {
+      const res = await listInstalledPrinters();
+      if (res.ok) {
+        setInstalledPrinters(res.printers);
+      } else {
+        setPrintersLoadError(res.error || 'Não foi possível listar as impressoras do Windows.');
+        if (showErrorToast && res.error) {
+          addToast(res.error, 'warning');
+        }
+      }
+    } finally {
+      setIsLoadingPrinters(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isDesktop && isSettingsOpen) {
+      void refreshInstalledPrinters(false);
+    }
+  }, [isDesktop, isSettingsOpen]);
 
   // Estado de Adição/Edição de Produto
   const [isEditingProduct, setIsEditingProduct] = useState(false);
@@ -270,7 +303,8 @@ export const SettingsModal: React.FC = () => {
         currentPricePerKg: storeState.currentPricePerKg,
         products: storeState.products,
         sheetWebhookUrl: storeState.sheetWebhookUrl,
-        sheetViewUrl: storeState.sheetViewUrl
+        sheetViewUrl: storeState.sheetViewUrl,
+        printerSettings: storeState.printerSettings
       });
       const dateStr = new Date().toISOString().slice(0, 10);
       const suggestedFilename = `cantalice-pdv-backup-${dateStr}.json`;
@@ -870,6 +904,189 @@ export const SettingsModal: React.FC = () => {
                   </div>
                 </div>
               </form>
+            </section>
+
+            {/* SEÇÃO 4B: IMPRESSORA TÉRMICA (EPSON / WINDOWS SPOOLER) */}
+            <section className="bg-purple-50/70 border border-acai-200 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-acai-800 text-amber-300 flex items-center justify-center text-lg shrink-0">
+                    <i className="fa-solid fa-print"></i>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-acai-950 uppercase tracking-tight">
+                      Impressora Térmica (Epson / Cupom)
+                    </h3>
+                    <p className="text-xs text-gray-600">
+                      Ticket automático da pesagem e conta da comanda via fila do Windows (compartilhada com iFood).
+                    </p>
+                  </div>
+                </div>
+
+                {isDesktop && (
+                  <button
+                    type="button"
+                    disabled={isLoadingPrinters}
+                    onClick={() => void refreshInstalledPrinters(true)}
+                    className="bg-white hover:bg-acai-100 text-acai-900 border border-acai-200 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <i className={`fa-solid fa-arrows-rotate ${isLoadingPrinters ? 'animate-spin' : ''}`}></i>
+                    <span>{isLoadingPrinters ? 'Buscando...' : 'Atualizar lista'}</span>
+                  </button>
+                )}
+              </div>
+
+              {isDesktop ? (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="printer-select"
+                    className="block text-[11px] font-bold text-acai-900 uppercase tracking-wider"
+                  >
+                    Impressora instalada no Windows
+                  </label>
+                  <select
+                    id="printer-select"
+                    value={printerSettings.printerName}
+                    onChange={(e) => updatePrinterSettings({ printerName: e.target.value })}
+                    className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-gray-900 focus:outline-none focus:border-acai-700 focus:ring-2 focus:ring-acai-100 cursor-pointer"
+                  >
+                    <option value="">Nenhuma (desativada)</option>
+                    {printerSettings.printerName &&
+                      !installedPrinters.some((p) => p.name === printerSettings.printerName) && (
+                        <option value={printerSettings.printerName}>
+                          {printerSettings.printerName} (salva)
+                        </option>
+                      )}
+                    {installedPrinters.map((printer) => (
+                      <option key={printer.name} value={printer.name}>
+                        {printer.displayName}
+                        {printer.isDefault ? ' (Padrão do Windows)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {printersLoadError && (
+                    <p className="text-xs font-semibold text-amber-800">{printersLoadError}</p>
+                  )}
+                </div>
+              ) : (
+                <div className="bg-white/90 border border-acai-200 rounded-xl px-3.5 py-2.5 text-xs text-gray-700 flex items-center gap-2">
+                  <i className="fa-solid fa-circle-info text-acai-700 shrink-0"></i>
+                  <span>
+                    No navegador web, impressões manuais usam o diálogo do sistema. Para impressão silenciosa direta na Epson sem conflito com iFood, utilize o app Desktop Windows.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label
+                    htmlFor="printer-paper-width"
+                    className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1"
+                  >
+                    Largura da bobina
+                  </label>
+                  <select
+                    id="printer-paper-width"
+                    value={printerSettings.paperWidth}
+                    onChange={(e) =>
+                      updatePrinterSettings({
+                        paperWidth: e.target.value === '58mm' ? '58mm' : '80mm'
+                      })
+                    }
+                    className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-acai-700 cursor-pointer"
+                  >
+                    <option value="80mm">80mm (48 colunas • Padrão)</option>
+                    <option value="58mm">58mm (32 colunas)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="printer-weight-copies"
+                    className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1"
+                  >
+                    Vias da pesagem
+                  </label>
+                  <select
+                    id="printer-weight-copies"
+                    value={String(printerSettings.weightCopies)}
+                    onChange={(e) =>
+                      updatePrinterSettings({
+                        weightCopies: e.target.value === '2' ? 2 : 1
+                      })
+                    }
+                    className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-acai-700 cursor-pointer"
+                  >
+                    <option value="1">1 via (Padrão)</option>
+                    <option value="2">2 vias (Cliente + Controle)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="printer-mode"
+                    className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1"
+                  >
+                    Modo de impressão
+                  </label>
+                  <select
+                    id="printer-mode"
+                    value={printerSettings.mode}
+                    onChange={(e) =>
+                      updatePrinterSettings({
+                        mode: e.target.value === 'html' ? 'html' : 'escpos'
+                      })
+                    }
+                    className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-acai-700 cursor-pointer"
+                  >
+                    <option value="escpos">ESC/POS Direto (Spooler RAW)</option>
+                    <option value="html">Driver Windows (HTML)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="text-xs font-bold text-gray-800">
+                    Imprimir automaticamente ao pesar
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={printerSettings.autoPrintWeight}
+                    onChange={(e) =>
+                      updatePrinterSettings({ autoPrintWeight: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-acai-800 cursor-pointer"
+                  />
+                </label>
+
+                <label className="bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="text-xs font-bold text-gray-800">
+                    Corte automático de papel (guilhotina)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={printerSettings.autoCut}
+                    onChange={(e) => updatePrinterSettings({ autoCut: e.target.checked })}
+                    className="w-4 h-4 accent-acai-800 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <p className="text-[11px] text-gray-500">
+                  Compatível com uso simultâneo no iFood Gestor de Pedidos pela fila do Windows.
+                </p>
+                <button
+                  type="button"
+                  disabled={(isDesktop && !printerSettings.printerName.trim()) || isPrinting}
+                  onClick={() => void printPrinterTest()}
+                  className="bg-acai-800 hover:bg-acai-900 disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow flex items-center gap-2"
+                >
+                  <i className="fa-solid fa-receipt"></i>
+                  <span>{isPrinting ? 'Imprimindo...' : 'Imprimir teste'}</span>
+                </button>
+              </div>
             </section>
 
             {/* SEÇÃO 5: BACKUP E ARMAZENAMENTO LOCAL */}
