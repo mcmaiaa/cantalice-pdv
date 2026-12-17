@@ -57,6 +57,29 @@ jobs:
         if: steps.version_check.outputs.should_publish == 'true'
         run: npm test
 
+      - name: Garantir tag Git da versão
+        if: steps.version_check.outputs.should_publish == 'true'
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.version_check.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $remoteTag = git ls-remote --tags origin "refs/tags/$tag"
+          $global:LASTEXITCODE = 0
+
+          if (-not $remoteTag) {
+            git tag -f $tag
+            git push origin "refs/tags/$tag"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host "Tag $tag criada e enviada para origin."
+          } else {
+            Write-Host "Tag $tag já existe em origin."
+          }
+          exit 0
+
       - name: Gerar instalador e publicar Release no GitHub
         if: steps.version_check.outputs.should_publish == 'true'
         env:
