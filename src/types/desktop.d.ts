@@ -1,3 +1,5 @@
+import type { InstalledPrinterInfo, PrinterPaperWidth } from '../types';
+
 export interface SerialPortChoice {
   portId: string;
   portName: string;
@@ -69,6 +71,20 @@ export interface CantaliceDesktopAPI {
     checkForUpdates(): Promise<{ ok: boolean; reason?: string; error?: string }>;
     installUpdateNow(): Promise<boolean>;
     onStatusChange(callback: (state: DesktopUpdateState) => void): () => void;
+  };
+  printer?: {
+    listPrinters(): Promise<{ ok: boolean; printers: InstalledPrinterInfo[]; error?: string }>;
+    printRaw(payload: {
+      printerName: string;
+      base64Data: string;
+      jobName?: string;
+    }): Promise<{ ok: boolean; error?: string }>;
+    printHtml(payload: {
+      printerName: string;
+      html: string;
+      paperWidth: PrinterPaperWidth;
+      jobName?: string;
+    }): Promise<{ ok: boolean; error?: string }>;
   };
 }
 

@@ -14,6 +14,9 @@ export const ReceiptCart: React.FC = () => {
   const clearComandaItems = useStore((state) => state.clearComandaItems);
   const finalizeNewOrder = useStore((state) => state.finalizeNewOrder);
   const openConfirmModal = useStore((state) => state.openConfirmModal);
+  const printWeightItem = useStore((state) => state.printWeightItem);
+  const printCurrentComanda = useStore((state) => state.printCurrentComanda);
+  const isPrinting = useStore((state) => state.isPrinting);
 
   const { date, time } = getCurrentBRDateTime();
   const editingOrder = orders.find((o) => o.id === editingOrderId);
@@ -132,6 +135,19 @@ export const ReceiptCart: React.FC = () => {
                     {formatBRL(item.subtotal)}
                   </span>
 
+                  {item.type === 'SELF_SERVICE' && (
+                    <button
+                      type="button"
+                      disabled={isPrinting}
+                      onClick={() => void printWeightItem(item, displayCode)}
+                      className="w-7 h-7 rounded-lg text-acai-700 hover:text-white hover:bg-acai-700 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
+                      title="Reimprimir ticket de peso"
+                      aria-label="Reimprimir ticket de peso"
+                    >
+                      <i className="fa-solid fa-print text-xs"></i>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => removeComandaItem(item.uid)}
@@ -187,6 +203,16 @@ export const ReceiptCart: React.FC = () => {
                 <span>Salvar pedido</span>
               </button>
             )}
+
+            <button
+              type="button"
+              disabled={currentComandaItems.length === 0 || isPrinting}
+              onClick={() => void printCurrentComanda()}
+              className="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-acai-50 hover:bg-acai-100 text-acai-900 border border-acai-200 transition active:scale-[0.98] cursor-pointer disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              <i className="fa-solid fa-print"></i>
+              <span>Imprimir comanda</span>
+            </button>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DesktopStorage } from './storage';
 import { NativeSerialBridge } from './nativeSerial';
+import { ThermalPrinterBridge } from './thermalPrinter';
 import { initAutoUpdater } from './updater';
 
 interface SavedSerialPort {
@@ -42,6 +43,20 @@ protocol.registerSchemesAsPrivileged([
 const storage = new DesktopStorage(path.join(userDataDir, 'data'));
 const logFilePath = path.join(userDataDir, 'logs', 'main.log');
 const nativeSerial = new NativeSerialBridge({ log: logMain });
+const thermalPrinter = new ThermalPrinterBridge({
+  log: logMain,
+  createHiddenWindow: () =>
+    new BrowserWindow({
+      show: false,
+      width: 380,
+      height: 800,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false
+      }
+    })
+});
 
 function logMain(level: 'INFO' | 'WARN' | 'ERROR', message: string, detail?: unknown): void {
   try {
@@ -436,6 +451,41 @@ function registerIpcHandlers(): void {
   ipcMain.handle('native-serial:send-enq', () => {
     return nativeSerial.sendEnq();
   });
+
+  ipcMain.handle('printer:list', async () => {
+    return await thermalPrinter.listPrinters(mainWindow);
+  });
+
+  ipcMain.handle(
+    'printer:print-raw',
+    async (_event, payload: { printerName?: string; base64Data?: string; jobName?: string }) => {
+      return await thermalPrinter.printRaw(
+        payload?.printerName || '',
+        payload?.base64Data || '',
+        payload?.jobName
+      );
+    }
+  );
+
+  ipcMain.handle(
+    'printer:print-html',
+    async (
+      _event,
+      payload: {
+        printerName?: string;
+        html?: string;
+        paperWidth?: '80mm' | '58mm';
+        jobName?: string;
+      }
+    ) => {
+      return await thermalPrinter.printHtml(
+        payload?.printerName || '',
+        payload?.html || '',
+        payload?.paperWidth === '58mm' ? '58mm' : '80mm',
+        payload?.jobName
+      );
+    }
+  );
 }
 
 async function runSmokeTest(win: BrowserWindow, mode: string): Promise<void> {
