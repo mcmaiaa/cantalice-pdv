@@ -35,13 +35,19 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
           $ErrorActionPreference = 'Continue'
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0 -and "${{ github.event_name }}" -eq "push") {
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view $tag --repo "${{ github.repository }}" --json tagName *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
+
+          if ($releaseExists -and "${{ github.event_name }}" -eq "push") {
             "should_publish=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             Write-Host "A release $tag já existe. Incremente 'version' no package.json para publicar uma nova versão."
           } else {
             "should_publish=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Release $tag pronta para build e publicação."
           }
+          exit 0
 
       - name: Instalar dependências
         if: steps.version_check.outputs.should_publish == 'true'
