@@ -2,18 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../store';
 import { formatBRL } from '../utils/formatters';
 import { FixedProduct, InstalledPrinterInfo, NewProductPayload } from '../types';
-import {
-  isDesktopRuntime,
-  resumeAppStatePersistence,
-  suspendAppStatePersistence
-} from '../services/persistentStorage';
+import { isDesktopRuntime } from '../services/persistentStorage';
 import { listInstalledPrinters } from '../services/printerService';
 import type { DesktopUpdateState } from '../types/desktop';
-import {
-  buildBackupJson,
-  parseAndValidateBackup,
-  restoreBackupFromJson
-} from '../utils/backup';
 
 const ADMIN_PIN = '0304';
 
@@ -63,7 +54,6 @@ export const SettingsModal: React.FC = () => {
   const updatePrinterSettings = useStore((state) => state.updatePrinterSettings);
   const printPrinterTest = useStore((state) => state.printPrinterTest);
   const isPrinting = useStore((state) => state.isPrinting);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isDesktop = isDesktopRuntime();
   const desktopDataDir = typeof window !== 'undefined' ? window.cantaliceDesktop?.dataDir || '' : '';
   const desktopVersion = typeof window !== 'undefined' ? window.cantaliceDesktop?.appVersion || '' : '';
@@ -300,116 +290,6 @@ export const SettingsModal: React.FC = () => {
       variant: 'danger',
       onConfirm: () => deleteProduct(id)
     });
-  };
-
-  const handleExportBackup = async () => {
-    try {
-      const storeState = useStore.getState();
-      const jsonContent = buildBackupJson({
-        orders: storeState.orders,
-        closedSessions: storeState.closedSessions,
-        nextOrderSequence: storeState.nextOrderSequence,
-        cashSessionSequence: storeState.cashSessionSequence,
-        currentPricePerKg: storeState.currentPricePerKg,
-        products: storeState.products,
-        sheetWebhookUrl: storeState.sheetWebhookUrl,
-        sheetViewUrl: storeState.sheetViewUrl,
-        printerSettings: storeState.printerSettings
-      });
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const suggestedFilename = `cantalice-pdv-backup-${dateStr}.json`;
-
-      if (isDesktop && window.cantaliceDesktop?.data) {
-        const result = await window.cantaliceDesktop.data.exportBackup(
-          jsonContent,
-          suggestedFilename
-        );
-        if (result.error) {
-          addToast(result.error, 'warning');
-          return;
-        }
-        if (!result.canceled && result.filePath) {
-          addToast('Backup exportado com sucesso!', 'success');
-        }
-        return;
-      }
-
-      const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = suggestedFilename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-      addToast('Backup exportado com sucesso!', 'success');
-    } catch (err) {
-      addToast(
-        err instanceof Error ? err.message : 'Erro ao exportar backup dos dados.',
-        'warning'
-      );
-    }
-  };
-
-  const promptRestoreBackup = (rawContent: string) => {
-    try {
-      const validated = parseAndValidateBackup(rawContent);
-      openConfirmModal({
-        title: 'Restaurar backup?',
-        message: `Este backup contém ${validated.productsCount} produto(s) e ${validated.ordersCount} pedido(s). Os dados atuais serão substituídos e o sistema será reiniciado.`,
-        confirmText: 'Sim, restaurar e reiniciar',
-        cancelText: 'Cancelar',
-        variant: 'warning',
-        onConfirm: () => {
-          suspendAppStatePersistence();
-          try {
-            restoreBackupFromJson(rawContent);
-            window.location.reload();
-          } catch (err) {
-            resumeAppStatePersistence();
-            addToast(
-              err instanceof Error ? err.message : 'Não foi possível restaurar o backup.',
-              'warning'
-            );
-          }
-        }
-      });
-    } catch (err) {
-      addToast(
-        err instanceof Error ? err.message : 'Arquivo de backup inválido.',
-        'warning'
-      );
-    }
-  };
-
-  const handleImportBackupClick = async () => {
-    if (isDesktop && window.cantaliceDesktop?.data) {
-      const result = await window.cantaliceDesktop.data.importBackup();
-      if (result.error) {
-        addToast(result.error, 'warning');
-        return;
-      }
-      if (result.canceled || !result.content) {
-        return;
-      }
-      promptRestoreBackup(result.content);
-      return;
-    }
-
-    fileInputRef.current?.click();
-  };
-
-  const handleWebBackupFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const content = await file.text();
-      promptRestoreBackup(content);
-    } catch {
-      addToast('Não foi possível ler o arquivo selecionado.', 'warning');
-    }
   };
 
   const handleOpenDataFolder = async () => {
@@ -1100,70 +980,50 @@ export const SettingsModal: React.FC = () => {
               </div>
             </section>
 
-            {/* SEÇÃO 5: BACKUP E ARMAZENAMENTO LOCAL */}
-            <section className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-acai-800 text-amber-300 flex items-center justify-center text-lg shrink-0">
-                    <i className="fa-solid fa-database"></i>
+            {/* SEÇÃO 5: ARMAZENAMENTO LOCAL E ATUALIZAÇÕES (DESKTOP) */}
+            {isDesktop && (
+              <section className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-acai-800 text-amber-300 flex items-center justify-center text-lg shrink-0">
+                      <i className="fa-solid fa-database"></i>
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-acai-950 uppercase tracking-tight">
+                        Armazenamento Local e Atualizações
+                      </h3>
+                      <p className="text-xs text-gray-500">
+                        Gerencie a pasta de dados salvos em disco e verifique atualizações do aplicativo.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-sm font-extrabold text-acai-950 uppercase tracking-tight">
-                      Backup e Armazenamento Local
-                    </h3>
-                    <p className="text-xs text-gray-500">
-                      Exporte ou restaure cardápio, preços, configurações e pedidos em arquivo JSON.
-                    </p>
-                  </div>
-                </div>
-                {isDesktop && (
                   <span className="bg-acai-100 text-acai-900 border border-acai-200 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wider shrink-0">
                     App Desktop{desktopVersion ? ` v${desktopVersion}` : ''} • Salvo em Disco
                   </span>
-                )}
-              </div>
-
-              {isDesktop && desktopDataDir && (
-                <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                      Pasta permanente dos dados
-                    </span>
-                    <span className="block text-xs font-mono text-gray-700 truncate" title={desktopDataDir}>
-                      {desktopDataDir}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleOpenDataFolder}
-                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                  >
-                    <i className="fa-regular fa-folder-open"></i>
-                    <span>Abrir Pasta de Dados</span>
-                  </button>
                 </div>
-              )}
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleExportBackup}
-                  className="bg-acai-800 hover:bg-acai-900 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer shadow flex items-center gap-2"
-                >
-                  <i className="fa-solid fa-download"></i>
-                  <span>Exportar Backup (.json)</span>
-                </button>
+                {desktopDataDir && (
+                  <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                        Pasta permanente dos dados
+                      </span>
+                      <span className="block text-xs font-mono text-gray-700 truncate" title={desktopDataDir}>
+                        {desktopDataDir}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenDataFolder}
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                    >
+                      <i className="fa-regular fa-folder-open"></i>
+                      <span>Abrir Pasta de Dados</span>
+                    </button>
+                  </div>
+                )}
 
-                <button
-                  type="button"
-                  onClick={handleImportBackupClick}
-                  className="bg-white hover:bg-gray-100 text-acai-900 border border-gray-300 font-extrabold px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center gap-2"
-                >
-                  <i className="fa-solid fa-upload"></i>
-                  <span>Restaurar Backup (.json)</span>
-                </button>
-
-                {isDesktop && (
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     disabled={
@@ -1201,31 +1061,23 @@ export const SettingsModal: React.FC = () => {
                         : 'Verificar Atualizações'}
                     </span>
                   </button>
+                </div>
+
+                {updateState.status === 'not-available' && (
+                  <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
+                    <i className="fa-solid fa-circle-check"></i>
+                    <span>Você já está utilizando a versão mais recente (v{desktopVersion}).</span>
+                  </p>
                 )}
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleWebBackupFileChange}
-                  className="hidden"
-                />
-              </div>
-
-              {isDesktop && updateState.status === 'not-available' && (
-                <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
-                  <i className="fa-solid fa-circle-check"></i>
-                  <span>Você já está utilizando a versão mais recente (v{desktopVersion}).</span>
-                </p>
-              )}
-
-              {isDesktop && updateState.status === 'error' && updateState.message && (
-                <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
-                  <i className="fa-solid fa-triangle-exclamation"></i>
-                  <span>{updateState.message}</span>
-                </p>
-              )}
-            </section>
+                {updateState.status === 'error' && updateState.message && (
+                  <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
+                    <i className="fa-solid fa-triangle-exclamation"></i>
+                    <span>{updateState.message}</span>
+                  </p>
+                )}
+              </section>
+            )}
           </div>
 
           {/* Rodapé */}
